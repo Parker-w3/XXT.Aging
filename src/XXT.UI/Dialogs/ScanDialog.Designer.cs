@@ -57,7 +57,6 @@ namespace XXT.UI.Dialogs
             dataGridViewCellStyle2.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle2.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle2.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle2.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle2.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle2.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             dataGridViewCellStyle2.WrapMode = System.Windows.Forms.DataGridViewTriState.False;
@@ -66,7 +65,6 @@ namespace XXT.UI.Dialogs
             dataGridViewCellStyle3.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle3.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle3.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle3.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle3.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle3.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             this.SuspendLayout();
@@ -308,6 +306,7 @@ namespace XXT.UI.Dialogs
             this.uIButton2.RectHoverColor = System.Drawing.Color.FromArgb(90, 102, 114);
             this.uIButton2.StyleCustomMode = true;
             this._gridLog.Name = "_gridLog";
+            this._gridLog.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._gridLog.Location = new System.Drawing.Point(12, 38);
             this._gridLog.Size = new System.Drawing.Size(824, 178);
             this._gridLog.BorderStyle = System.Windows.Forms.BorderStyle.None;
@@ -326,6 +325,7 @@ namespace XXT.UI.Dialogs
             this._gridLog.RowTemplate.Height = 28;
             this._gridLog.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle1;
             this._gridLog.DefaultCellStyle = dataGridViewCellStyle2;
+            this._gridLog.RowsDefaultCellStyle = dataGridViewCellStyle2;
             this._gridLog.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle3;
             this.colTimeText.HeaderText = "时间";
             this.colTimeText.Name = "col_TimeText";

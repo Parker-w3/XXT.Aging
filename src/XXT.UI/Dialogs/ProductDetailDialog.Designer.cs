@@ -69,7 +69,6 @@ namespace XXT.UI.Dialogs
             dataGridViewCellStyle2.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle2.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle2.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle2.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle2.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle2.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             dataGridViewCellStyle2.WrapMode = System.Windows.Forms.DataGridViewTriState.False;
@@ -78,7 +77,6 @@ namespace XXT.UI.Dialogs
             dataGridViewCellStyle3.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle3.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle3.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle3.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle3.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle3.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle4 = new System.Windows.Forms.DataGridViewCellStyle();
@@ -100,7 +98,6 @@ namespace XXT.UI.Dialogs
             dataGridViewCellStyle8.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle8.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle8.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle8.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle8.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle8.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             dataGridViewCellStyle8.WrapMode = System.Windows.Forms.DataGridViewTriState.False;
@@ -109,7 +106,6 @@ namespace XXT.UI.Dialogs
             dataGridViewCellStyle9.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle9.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle9.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle9.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle9.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle9.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             this.SuspendLayout();
@@ -364,6 +360,7 @@ namespace XXT.UI.Dialogs
             this._lblStepSummary.Size = new System.Drawing.Size(41, 16);
             this._lblStepSummary.StyleCustomMode = true;
             this._gridSteps.Name = "_gridSteps";
+            this._gridSteps.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._gridSteps.Location = new System.Drawing.Point(10, 40);
             this._gridSteps.Size = new System.Drawing.Size(596, 102);
             this._gridSteps.BorderStyle = System.Windows.Forms.BorderStyle.None;
@@ -382,6 +379,7 @@ namespace XXT.UI.Dialogs
             this._gridSteps.RowTemplate.Height = 24;
             this._gridSteps.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle1;
             this._gridSteps.DefaultCellStyle = dataGridViewCellStyle2;
+            this._gridSteps.RowsDefaultCellStyle = dataGridViewCellStyle2;
             this._gridSteps.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle3;
             this.colIndex.HeaderText = "序号";
             this.colIndex.Name = "col_Index";
@@ -480,6 +478,7 @@ namespace XXT.UI.Dialogs
             this._lblRecordSummary.Size = new System.Drawing.Size(73, 16);
             this._lblRecordSummary.StyleCustomMode = true;
             this._gridRecords.Name = "_gridRecords";
+            this._gridRecords.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._gridRecords.Location = new System.Drawing.Point(10, 40);
             this._gridRecords.Size = new System.Drawing.Size(320, 102);
             this._gridRecords.BorderStyle = System.Windows.Forms.BorderStyle.None;
@@ -498,6 +497,7 @@ namespace XXT.UI.Dialogs
             this._gridRecords.RowTemplate.Height = 24;
             this._gridRecords.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle7;
             this._gridRecords.DefaultCellStyle = dataGridViewCellStyle8;
+            this._gridRecords.RowsDefaultCellStyle = dataGridViewCellStyle8;
             this._gridRecords.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle9;
             this.colTimeText.HeaderText = "完成时间";
             this.colTimeText.Name = "col_TimeText";

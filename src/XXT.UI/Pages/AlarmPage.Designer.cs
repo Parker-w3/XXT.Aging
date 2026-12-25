@@ -40,7 +40,6 @@ namespace XXT.UI.Pages
             dataGridViewCellStyle2.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle2.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle2.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle2.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle2.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle2.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             dataGridViewCellStyle2.WrapMode = System.Windows.Forms.DataGridViewTriState.False;
@@ -49,7 +48,6 @@ namespace XXT.UI.Pages
             dataGridViewCellStyle3.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             dataGridViewCellStyle3.SelectionBackColor = System.Drawing.Color.FromArgb(216, 229, 240);
             dataGridViewCellStyle3.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
-            dataGridViewCellStyle3.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             dataGridViewCellStyle3.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
             dataGridViewCellStyle3.Padding = new System.Windows.Forms.Padding(8, 0, 4, 0);
             this.SuspendLayout();
@@ -156,6 +154,7 @@ namespace XXT.UI.Pages
             this._gridCard.Size = new System.Drawing.Size(1404, 766);
             this._gridCard.Padding = new System.Windows.Forms.Padding(8, 6, 8, 8);
             this._grid.Name = "_grid";
+            this._grid.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._grid.Location = new System.Drawing.Point(8, 6);
             this._grid.Size = new System.Drawing.Size(1388, 752);
             this._grid.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -175,6 +174,7 @@ namespace XXT.UI.Pages
             this._grid.RowTemplate.Height = 36;
             this._grid.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle1;
             this._grid.DefaultCellStyle = dataGridViewCellStyle2;
+            this._grid.RowsDefaultCellStyle = dataGridViewCellStyle2;
             this._grid.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle3;
             this.colTimeText.HeaderText = "报警时间";
             this.colTimeText.Name = "col_TimeText";

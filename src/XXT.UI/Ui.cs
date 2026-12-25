@@ -41,6 +41,7 @@ namespace XXT.UI
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             grid.SizeChanged += delegate { FitColumns(grid); };
             grid.DataBindingComplete += delegate { FitColumns(grid); };
+            grid.Font = Theme.Font(9.2f);
             grid.RowTemplate.Height = 36;
             grid.ColumnHeadersHeight = 36;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
@@ -59,7 +60,6 @@ namespace XXT.UI
             {
                 BackColor = Color.White,
                 ForeColor = Theme.Text,
-                Font = Theme.Font(9.2f),
                 SelectionBackColor = Theme.SelectedBg,
                 SelectionForeColor = Theme.Text,
                 Alignment = DataGridViewContentAlignment.MiddleLeft,
@@ -69,7 +69,6 @@ namespace XXT.UI
             {
                 BackColor = Color.FromArgb(246, 248, 250),
                 ForeColor = Theme.Text,
-                Font = Theme.Font(9.2f),
                 SelectionBackColor = Theme.SelectedBg,
                 SelectionForeColor = Theme.Text,
                 Alignment = DataGridViewContentAlignment.MiddleLeft,
