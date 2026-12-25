@@ -16,28 +16,11 @@ namespace XXT.UI.Dialogs
     ///   连续顺延：扫位置码 → 连续扫产品码，从当前位置起自动向下顺延到当前库位末尾。
     /// USB 扫码枪按键盘输入处理，扫描后回车自动提交。
     /// </summary>
-    public class ScanDialog : Form
+    public partial class ScanDialog : Form
     {
         private readonly AppServices _services;
         private readonly SlotScanService _scan;
         private readonly string _operatorName;
-
-        private ScanModeTab _tabSingle;
-        private ScanModeTab _tabSequential;
-        private ScanStatusBar _status;
-        private RoundedPanel _scanArea;
-        private ScanInput _txtPosition;
-        private ScanInput _txtProduct;
-        private UILabel _lblPosHint;
-        private UILabel _lblProdHint;
-        private UILabel _lblTargetHint;
-        private UILabel _lblModeHelp;
-        private UILabel _lblMapTitle;
-        private UILabel _lblMapSummary;
-        private UILabel _lblMapSub;
-        private UILabel _lblLogCount;
-        private SlotMiniMap _slotMap;
-        private UIDataGridView _gridLog;
         private EngineSnapshot _snapshot;
         private bool _updating;
         private int _notifiedCabinet = -1;
@@ -45,13 +28,18 @@ namespace XXT.UI.Dialogs
         /// <summary>扫码确认位置后触发，参数见 ActiveCabinet 属性（用于主界面自动翻到对应库位页）。</summary>
         public event EventHandler ActiveCabinetChanged;
 
-        public ScanDialog(AppServices services, string operatorName = null)
+        public ScanDialog()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public ScanDialog(AppServices services, string operatorName = null) : this()
         {
             _services = services;
             _scan = services.Scan;
             _operatorName = string.IsNullOrWhiteSpace(operatorName) ? "操作员" : operatorName;
 
-            BuildUi();
             _scan.Changed += OnScanChanged;
             _services.Engine.SnapshotUpdated += OnEngineSnapshot;
             RefreshFromScan();
@@ -59,65 +47,15 @@ namespace XXT.UI.Dialogs
 
         public int ActiveCabinet { get { return _scan.ActiveCabinet; } }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
-            ShowInTaskbar = false;
-            Size = new Size(880, 724);
-            BackColor = Color.White;
-            Font = Theme.Font(9.5f);
-            DoubleBuffered = true;
-            KeyPreview = true;
-            Text = "扫码上料";
-
-            var lblTitle = Ui.Label("扫码上料", 9.8f, Theme.ChromeText, true);
-            lblTitle.AutoSize = false;
-            lblTitle.BackColor = Theme.Chrome;
-            lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblTitle.SetBounds(16, 0, 300, 34);
-            lblTitle.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e); };
-            Controls.Add(lblTitle);
-
-            var btnClose = new ChromeButton { Kind = ChromeButtonKind.Close, Location = new Point(880 - 44, 0), Size = new Size(44, 34) };
-            btnClose.Click += delegate { Close(); };
-            Controls.Add(btnClose);
-
-            var lblMode = Ui.Label("扫码模式", 9f, Theme.Text, true);
-            lblMode.Location = new Point(18, 52);
-            Controls.Add(lblMode);
-
-            _tabSingle = new ScanModeTab { Title = "按位上料", Active = true, Location = new Point(94, 44), Size = new Size(212, 36) };
+            Ui.HookFitColumns(_gridLog);
+            chromeButton1.Click += delegate { Close(); };
+            uIButton1.Click += delegate { ResetPending(); };
+            uIButton2.Click += delegate { if (_scan != null) _scan.ClearLog(); };
+            uIButton3.Click += delegate { Close(); };
             _tabSingle.Click += delegate { SwitchMode(ScanMode.Single); };
-            Controls.Add(_tabSingle);
-
-            _tabSequential = new ScanModeTab { Title = "连续顺延", Location = new Point(312, 44), Size = new Size(212, 36) };
             _tabSequential.Click += delegate { SwitchMode(ScanMode.Sequential); };
-            Controls.Add(_tabSequential);
-
-            _lblModeHelp = Ui.Label("", 8.4f, Theme.Muted);
-            _lblModeHelp.AutoSize = false;
-            _lblModeHelp.TextAlign = ContentAlignment.MiddleRight;
-            _lblModeHelp.SetBounds(536, 44, 328, 36);
-            Controls.Add(_lblModeHelp);
-
-            _status = new ScanStatusBar();
-            _status.SetBounds(16, 90, 848, 56);
-            Controls.Add(_status);
-
-            _scanArea = new RoundedPanel { Accent = Theme.Primary, FillColor = Theme.Card, BackColor = Theme.Card };
-            _scanArea.SetBounds(16, 156, 848, 262);
-            Controls.Add(_scanArea);
-
-            var lblPos = Ui.Label("① 位置码", 9f, Theme.Text, true);
-            lblPos.Location = new Point(18, 14);
-            _scanArea.Controls.Add(lblPos);
-
-            _lblPosHint = Ui.Label("库位字母 + 位号：A-01 / A01，或行+列：A101（第 1 行第 1 列）", 8.1f, Theme.Muted);
-            _lblPosHint.Location = new Point(104, 15);
-            _scanArea.Controls.Add(_lblPosHint);
-
-            _txtPosition = new ScanInput { Location = new Point(18, 38), Size = new Size(470, 42) };
             _txtPosition.Box.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode != Keys.Enter) return;
@@ -125,17 +63,6 @@ namespace XXT.UI.Dialogs
                 e.Handled = true;
                 SubmitPosition();
             };
-            _scanArea.Controls.Add(_txtPosition);
-
-            var lblProd = Ui.Label("② 产品码", 9f, Theme.Text, true);
-            lblProd.Location = new Point(18, 92);
-            _scanArea.Controls.Add(lblProd);
-
-            _lblProdHint = Ui.Label("先完成位置码确认后自动启用", 8.1f, Theme.Muted);
-            _lblProdHint.Location = new Point(104, 93);
-            _scanArea.Controls.Add(_lblProdHint);
-
-            _txtProduct = new ScanInput { Location = new Point(18, 116), Size = new Size(470, 42) };
             _txtProduct.Box.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode != Keys.Enter) return;
@@ -143,81 +70,7 @@ namespace XXT.UI.Dialogs
                 e.Handled = true;
                 SubmitProduct();
             };
-            _scanArea.Controls.Add(_txtProduct);
-
-            _lblTargetHint = Ui.Label("待上料位置：—", 9f, Theme.Primary, true);
-            _lblTargetHint.AutoSize = false;
-            _lblTargetHint.SetBounds(18, 168, 470, 20);
-            _lblTargetHint.TextAlign = ContentAlignment.MiddleLeft;
-            _scanArea.Controls.Add(_lblTargetHint);
-
-            var btnReset = Ui.GhostButton("重扫 / 清除位置", Theme.Muted, 150, 32, delegate { ResetPending(); });
-            btnReset.Location = new Point(18, 196);
-            _scanArea.Controls.Add(btnReset);
-
-            var lblTip = Ui.Label("提示：扫码枪扫描后自动回车提交；按 F2 可随时重扫位置码。", 8.1f, Theme.LightText);
-            lblTip.AutoSize = false;
-            lblTip.SetBounds(18, 234, 470, 18);
-            _scanArea.Controls.Add(lblTip);
-
-            _lblMapTitle = Ui.Label("库位 A · 槽位状态", 9.4f, Theme.Text, true);
-            _lblMapTitle.Location = new Point(506, 14);
-            _scanArea.Controls.Add(_lblMapTitle);
-
-            _lblMapSummary = Ui.Label("", 8.1f, Theme.Muted);
-            _lblMapSummary.AutoSize = false;
-            _lblMapSummary.TextAlign = ContentAlignment.MiddleRight;
-            _lblMapSummary.SetBounds(660, 13, 172, 18);
-            _scanArea.Controls.Add(_lblMapSummary);
-
-            _slotMap = new SlotMiniMap { Location = new Point(506, 38), Size = new Size(326, 184) };
-            _scanArea.Controls.Add(_slotMap);
-
-            _lblMapSub = Ui.Label("", 8.2f, Theme.Muted);
-            _lblMapSub.AutoSize = false;
-            _lblMapSub.SetBounds(506, 228, 326, 20);
-            _lblMapSub.TextAlign = ContentAlignment.MiddleLeft;
-            _scanArea.Controls.Add(_lblMapSub);
-
-            var logCard = new RoundedPanel { Accent = Theme.Cyan, FillColor = Theme.Card, BackColor = Theme.Card };
-            logCard.SetBounds(16, 428, 848, 228);
-            Controls.Add(logCard);
-
-            var lblLog = Ui.Label("扫码记录", 9.4f, Theme.Text, true);
-            lblLog.Location = new Point(14, 12);
-            logCard.Controls.Add(lblLog);
-
-            _lblLogCount = Ui.Label("暂无记录", 8.1f, Theme.Muted);
-            _lblLogCount.Location = new Point(84, 15);
-            logCard.Controls.Add(_lblLogCount);
-
-            var btnClearLog = Ui.GhostButton("清空记录", Theme.Muted, 88, 26, delegate { _scan.ClearLog(); });
-            btnClearLog.Location = new Point(848 - 14 - 88, 8);
-            logCard.Controls.Add(btnClearLog);
-
-            _gridLog = new UIDataGridView { Location = new Point(12, 38), Size = new Size(824, 178) };
-            Ui.StyleGrid(_gridLog);
-            _gridLog.RowTemplate.Height = 28;
-            _gridLog.ColumnHeadersHeight = 28;
-            Ui.AddColumns(_gridLog, new[]
-            {
-                new ColSpec { Header = "时间", Property = "TimeText", Weight = 92, Fill = false },
-                new ColSpec { Header = "位置", Property = "Position", Weight = 76, Fill = false },
-                new ColSpec { Header = "产品码", Property = "Sn", Weight = 180, Fill = false },
-                new ColSpec { Header = "结果", Property = "ResultText", Weight = 56, Fill = false },
-                new ColSpec { Header = "说明", Property = "Message", Weight = 100 }
-            });
-            logCard.Controls.Add(_gridLog);
-
-            var lblBottomHint = Ui.Label("扫码窗口可随时关闭，后台老化测试继续运行；双击产品卡片可查看详细数据。", 8.2f, Theme.Muted);
-            lblBottomHint.AutoSize = false;
-            lblBottomHint.SetBounds(18, 674, 600, 20);
-            Controls.Add(lblBottomHint);
-
-            var btnCloseBottom = Ui.Button("关闭", Theme.Primary, 100, 38, delegate { Close(); });
-            btnCloseBottom.Location = new Point(880 - 116, 668);
-            Controls.Add(btnCloseBottom);
-
+            uILabel1.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { e.Handled = true; Close(); }
@@ -440,147 +293,10 @@ namespace XXT.UI.Dialogs
             catch { }
         }
 
-        private sealed class ScanInput : Panel
-        {
-            private bool _focused;
 
-            public ScanInput()
-            {
-                BackColor = Color.White;
-                Padding = new Padding(10, 9, 10, 8);
-                Box = new TextBox
-                {
-                    BorderStyle = BorderStyle.None,
-                    Dock = DockStyle.Fill,
-                    Font = Theme.Mono(12.5f, FontStyle.Bold),
-                    ForeColor = Theme.Text,
-                    BackColor = Color.White
-                };
-                Controls.Add(Box);
-                Box.Enter += delegate { _focused = true; Invalidate(); };
-                Box.Leave += delegate { _focused = false; Invalidate(); };
-            }
 
-            public TextBox Box { get; private set; }
 
-            public string Value { get { return (Box.Text ?? string.Empty).Trim(); } }
 
-            public override string Text
-            {
-                get { return Box.Text; }
-                set { Box.Text = value ?? string.Empty; }
-            }
 
-            public void SetInputEnabled(bool enabled)
-            {
-                Box.Enabled = enabled;
-                Box.BackColor = enabled ? Color.White : Theme.CardAlt;
-                Box.ForeColor = enabled ? Theme.Text : Theme.LightText;
-                BackColor = enabled ? Color.White : Theme.CardAlt;
-                Invalidate();
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.None;
-                using (var back = new SolidBrush(BackColor)) g.FillRectangle(back, ClientRectangle);
-                using (var pen = new Pen(_focused ? Theme.Primary : Theme.BorderStrong, _focused ? 2f : 1f))
-                {
-                    g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-                }
-            }
-        }
-
-        private sealed class ScanModeTab : Control
-        {
-            private bool _active;
-            private bool _hover;
-
-            public ScanModeTab()
-            {
-                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                BackColor = Color.White;
-                Cursor = Cursors.Hand;
-                Title = string.Empty;
-            }
-
-            public string Title { get; set; }
-
-            public bool Active
-            {
-                get { return _active; }
-                set { if (_active != value) { _active = value; Invalidate(); } }
-            }
-
-            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-            protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.None;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                var back = _active ? Theme.SelectedBg : (_hover ? Theme.HoverBg : Color.White);
-                using (var b = new SolidBrush(back)) g.FillRectangle(b, ClientRectangle);
-                using (var pen = new Pen(_active ? Theme.Primary : Theme.Border, 1f)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-                if (_active)
-                {
-                    using (var bar = new SolidBrush(Theme.Primary)) g.FillRectangle(bar, 0, Height - 3, Width, 3);
-                }
-                using (var font = Theme.Font(9.6f, _active ? FontStyle.Bold : FontStyle.Regular))
-                using (var brush = new SolidBrush(_active ? Theme.Primary : Theme.Text))
-                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-                {
-                    g.DrawString(Title, font, brush, ClientRectangle, sf);
-                }
-            }
-        }
-
-        private sealed class ScanStatusBar : Control
-        {
-            private string _title = string.Empty;
-            private string _detail = string.Empty;
-            private int _tone;
-
-            public ScanStatusBar()
-            {
-                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                BackColor = Color.White;
-            }
-
-            public void SetStatus(string title, string detail, int tone)
-            {
-                _title = title ?? string.Empty;
-                _detail = detail ?? string.Empty;
-                _tone = tone;
-                Invalidate();
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.None;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                g.Clear(Color.White);
-                var accent = _tone == 2 ? Theme.Danger : (_tone == 1 ? Theme.Success : Theme.Primary);
-                var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-                using (var fill = new SolidBrush(Theme.Alpha(accent, 14))) g.FillRectangle(fill, rect);
-                using (var bar = new SolidBrush(accent)) g.FillRectangle(bar, 0, 0, 4, Height);
-                using (var pen = new Pen(Theme.Alpha(accent, 110), 1f)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-                using (var titleFont = Theme.Font(10.2f, FontStyle.Bold))
-                using (var titleBrush = new SolidBrush(accent))
-                using (var trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                {
-                    g.DrawString(_title, titleFont, titleBrush, new RectangleF(16, 7, Width - 28, 20), trim);
-                }
-                using (var detailFont = Theme.Font(8.7f))
-                using (var detailBrush = new SolidBrush(Theme.Text))
-                using (var trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                {
-                    g.DrawString(_detail, detailFont, detailBrush, new RectangleF(16, 29, Width - 28, 19), trim);
-                }
-            }
-        }
     }
 }

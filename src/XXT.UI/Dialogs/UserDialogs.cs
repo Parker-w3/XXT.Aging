@@ -7,21 +7,20 @@ using XXT.Domain;
 
 namespace XXT.UI.Dialogs
 {
-    /// <summary>用户新增/编辑对话框。</summary>
-    public class UserEditDialog : Form
+    /// <summary>用户新增/编辑对话框（界面布局见 UserEditDialog.Designer.cs，可在设计器中编辑）。</summary>
+    public partial class UserEditDialog : Form
     {
-        private readonly User _existing;
-        private UITextBox _txtUserName;
-        private UITextBox _txtDisplayName;
-        private UIComboBox _cmbRole;
-        private UITextBox _txtPassword;
-        private UILabel _lblPasswordHint;
-        private UISwitch _swEnabled;
+        private User _existing;
 
-        public UserEditDialog(User existing)
+        public UserEditDialog()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public UserEditDialog(User existing) : this()
         {
             _existing = existing;
-            BuildUi();
             LoadData();
         }
 
@@ -31,69 +30,11 @@ namespace XXT.UI.Dialogs
         public bool IsEnabled { get; private set; }
         public string Password { get; private set; }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(460, 412);
-            BackColor = Color.White;
-            Font = Theme.Font(9.5f);
-            DoubleBuffered = true;
-            KeyPreview = true;
-            Text = _existing == null ? "新增用户" : "编辑用户";
-
-            var lblTitle = Ui.Label(_existing == null ? "新增用户" : "编辑用户", 9.8f, Theme.ChromeText, true);
-            lblTitle.AutoSize = false;
-            lblTitle.BackColor = Theme.Chrome;
-            lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblTitle.SetBounds(16, 0, 320, 34);
-            Controls.Add(lblTitle);
-
-            var btnClose = new ChromeButton { Kind = ChromeButtonKind.Close, Location = new Point(460 - 44, 0), Size = new Size(44, 34) };
-            btnClose.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnClose);
-
-            AddLabel("用户名", 22, 66);
-            _txtUserName = Ui.TextBox(198, "登录账号", 36);
-            _txtUserName.Location = new Point(22, 88);
-            Controls.Add(_txtUserName);
-
-            AddLabel("显示名", 232, 66);
-            _txtDisplayName = Ui.TextBox(206, "例如：张工", 36);
-            _txtDisplayName.Location = new Point(232, 88);
-            Controls.Add(_txtDisplayName);
-
-            AddLabel("角色", 22, 138);
-            _cmbRole = Ui.Combo(198, new[] { "操作员", "工程师", "管理员" }, 36);
-            _cmbRole.Location = new Point(22, 160);
-            Controls.Add(_cmbRole);
-
-            var lblEnabled = Ui.Label("启用账号", 9f, Theme.Text, true);
-            lblEnabled.Location = new Point(240, 148);
-            Controls.Add(lblEnabled);
-            _swEnabled = Ui.Switch(true);
-            _swEnabled.Location = new Point(240, 170);
-            Controls.Add(_swEnabled);
-
-            AddLabel("初始密码", 22, 212);
-            _txtPassword = Ui.TextBox(416, "至少 4 位", 36);
-            _txtPassword.Location = new Point(22, 234);
-            _txtPassword.PasswordChar = '●';
-            Controls.Add(_txtPassword);
-
-            _lblPasswordHint = Ui.Label("编辑账号时密码保持不变；如需修改，请在列表中点击「重置密码」。", 8.2f, Theme.Muted);
-            _lblPasswordHint.Location = new Point(24, 244);
-            _lblPasswordHint.Visible = false;
-            Controls.Add(_lblPasswordHint);
-
-            var btnCancel = Ui.GhostButton("取消", Theme.Muted, 100, 42, delegate { DialogResult = DialogResult.Cancel; Close(); });
-            btnCancel.Location = new Point(224, 342);
-            Controls.Add(btnCancel);
-
-            var btnSave = Ui.Button("保存", Theme.Primary, 98, 42, delegate { Save(); });
-            btnSave.Location = new Point(334, 342);
-            Controls.Add(btnSave);
-
+            chromeButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton2.Click += delegate { Save(); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
@@ -121,13 +62,6 @@ namespace XXT.UI.Dialogs
             Resize += delegate { ApplyRegion(); };
         }
 
-        private void AddLabel(string text, int x, int y)
-        {
-            var label = Ui.Label(text, 9f, Theme.Text, true);
-            label.Location = new Point(x, y);
-            Controls.Add(label);
-        }
-
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
@@ -144,6 +78,8 @@ namespace XXT.UI.Dialogs
         {
             if (_existing == null)
             {
+                Text = "新增用户";
+                uILabel1.Text = "新增用户";
                 _cmbRole.SelectedIndex = 0;
                 _swEnabled.Active = true;
                 _lblPasswordHint.Visible = false;
@@ -151,6 +87,8 @@ namespace XXT.UI.Dialogs
             }
             else
             {
+                Text = "编辑用户";
+                uILabel1.Text = "编辑用户";
                 _txtUserName.Text = _existing.UserName;
                 _txtUserName.ReadOnly = true;
                 _txtDisplayName.Text = _existing.DisplayName;
@@ -181,48 +119,31 @@ namespace XXT.UI.Dialogs
         }
     }
 
-    /// <summary>重置密码对话框。</summary>
-    public class PasswordDialog : Form
+    /// <summary>重置密码对话框（界面布局见 PasswordDialog.Designer.cs，可在设计器中编辑）。</summary>
+    public partial class PasswordDialog : Form
     {
         private readonly string _targetName;
-        private UITextBox _txtPassword;
 
-        public PasswordDialog(string targetName)
+        public PasswordDialog()
         {
-            _targetName = targetName;
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(400, 252);
-            BackColor = Color.White;
-            Font = Theme.Font(9.5f);
-            DoubleBuffered = true;
-            KeyPreview = true;
+            InitializeComponent();
+            WireEvents();
+        }
 
-            var lblTitle = Ui.Label("重置密码 - " + targetName, 9.8f, Theme.ChromeText, true);
-            lblTitle.AutoSize = false;
-            lblTitle.BackColor = Theme.Chrome;
-            lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblTitle.SetBounds(16, 0, 290, 34);
-            Controls.Add(lblTitle);
+        public PasswordDialog(string targetName) : this()
+        {
+            _targetName = targetName ?? string.Empty;
+            Text = "重置密码 - " + _targetName;
+            uILabel1.Text = "重置密码 - " + _targetName;
+        }
 
-            var btnClose = new ChromeButton { Kind = ChromeButtonKind.Close, Location = new Point(400 - 44, 0), Size = new Size(44, 34) };
-            btnClose.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnClose);
+        public string Password { get; private set; }
 
-            var lblPwd = Ui.Label("新密码", 9f, Theme.Text, true);
-            lblPwd.Location = new Point(22, 76);
-            Controls.Add(lblPwd);
-
-            _txtPassword = Ui.TextBox(356, "至少 4 位", 36);
-            _txtPassword.Location = new Point(22, 100);
-            _txtPassword.PasswordChar = '●';
-            Controls.Add(_txtPassword);
-
-            var btnCancel = Ui.GhostButton("取消", Theme.Muted, 90, 40, delegate { DialogResult = DialogResult.Cancel; Close(); });
-            btnCancel.Location = new Point(194, 170);
-            Controls.Add(btnCancel);
-
-            var btnOk = Ui.Button("确定", Theme.Primary, 94, 40, delegate
+        private void WireEvents()
+        {
+            chromeButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton2.Click += delegate
             {
                 if ((_txtPassword.Text ?? string.Empty).Length < 4)
                 {
@@ -232,10 +153,7 @@ namespace XXT.UI.Dialogs
                 Password = _txtPassword.Text;
                 DialogResult = DialogResult.OK;
                 Close();
-            });
-            btnOk.Location = new Point(290, 170);
-            Controls.Add(btnOk);
-
+            };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
@@ -260,13 +178,8 @@ namespace XXT.UI.Dialogs
                     g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
                 }
             };
-            Resize += delegate
-            {
-                Region = null;
-            };
+            Resize += delegate { Region = null; };
         }
-
-        public string Password { get; private set; }
 
         protected override void OnShown(EventArgs e)
         {

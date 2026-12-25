@@ -23,69 +23,36 @@ namespace XXT.UI.Pages
         public string LastLoginText { get; set; }
     }
 
-    public class UserPage : UserControl, IPageActivated
+    public partial class UserPage : UserControl, IPageActivated
     {
         private readonly AppServices _services;
         private readonly User _currentUser;
-        private Panel _toolbar;
-        private RoundedPanel _gridCard;
-        private UIDataGridView _grid;
-        private UILabel _lblCount;
         private BindingList<UserRow> _rows;
+        private bool _built;
 
-        public UserPage(AppServices services, User currentUser)
+        public UserPage()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public UserPage(AppServices services, User currentUser) : this()
         {
             _services = services;
             _currentUser = currentUser;
-            BackColor = Theme.Bg;
             DoubleBuffered = true;
-            BuildUi();
-        }
-
-        private void BuildUi()
-        {
-            _toolbar = new Panel { BackColor = Theme.Bg };
-            Controls.Add(_toolbar);
-
-            var btnAdd = Ui.Button("新增用户", Theme.Primary, 98, 36, delegate { AddUser(); });
-            btnAdd.Location = new Point(0, 2);
-            _toolbar.Controls.Add(btnAdd);
-
-            var btnEdit = Ui.GhostButton("编辑", Theme.Primary, 82, 36, delegate { EditUser(); });
-            btnEdit.Location = new Point(108, 2);
-            _toolbar.Controls.Add(btnEdit);
-
-            var btnReset = Ui.GhostButton("重置密码", Theme.Warning, 98, 36, delegate { ResetPassword(); });
-            btnReset.Location = new Point(200, 2);
-            _toolbar.Controls.Add(btnReset);
-
-            var btnToggle = Ui.GhostButton("启用 / 停用", Theme.Muted, 108, 36, delegate { ToggleEnabled(); });
-            btnToggle.Location = new Point(308, 2);
-            _toolbar.Controls.Add(btnToggle);
-
-            _lblCount = new UILabel { AutoSize = false, Font = Theme.Font(8.8f), ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleRight, StyleCustomMode = true };
-            _toolbar.Controls.Add(_lblCount);
-
-            _gridCard = new RoundedPanel { Padding = new Padding(8, 6, 8, 8) };
-            Controls.Add(_gridCard);
-
-            _grid = new UIDataGridView { Dock = DockStyle.Fill };
-            Ui.StyleGrid(_grid);
-            Ui.AddColumns(_grid, new[]
-            {
-                new ColSpec { Header = "用户名", Property = "UserName", Weight = 120, Bold = true },
-                new ColSpec { Header = "显示名", Property = "DisplayName", Weight = 120 },
-                new ColSpec { Header = "角色", Property = "RoleText", Weight = 80 },
-                new ColSpec { Header = "状态", Property = "EnabledText", Weight = 66 },
-                new ColSpec { Header = "创建时间", Property = "CreatedAtText", Weight = 150 },
-                new ColSpec { Header = "最近登录", Property = "LastLoginText", Weight = 150 }
-            });
-            _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { if (e.RowIndex >= 0) EditUser(); };
-            _gridCard.Controls.Add(_grid);
             _built = true;
         }
 
-        private bool _built;
+        private void WireEvents()
+        {
+            Ui.HookFitColumns(_grid);
+            uIButton1.Click += delegate { AddUser(); };
+            uIButton2.Click += delegate { EditUser(); };
+            uIButton3.Click += delegate { ResetPassword(); };
+            uIButton4.Click += delegate { ToggleEnabled(); };
+            _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { if (e.RowIndex >= 0) EditUser(); };
+        }
 
         protected override void OnLayout(LayoutEventArgs e)
         {

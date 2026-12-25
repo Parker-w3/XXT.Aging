@@ -3,6 +3,8 @@
     <RootNamespace>XXT.UI</RootNamespace>
     <AssemblyName>XXT.UI</AssemblyName>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- 使用 VS 跨进程 WinForms 设计器，确保 *.Designer.cs 可直接在设计器中打开 -->
+    <UseWinFormsOutOfProcDesigner>true</UseWinFormsOutOfProcDesigner>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="SunnyUI">
@@ -20,5 +22,119 @@
     <ProjectReference Include="..\XXT.Application\XXT.Application.csproj" />
     <ProjectReference Include="..\XXT.Device\XXT.Device.csproj" />
     <ProjectReference Include="..\XXT.Mes\XXT.Mes.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Update="Forms\LoginForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\LoginForm.Designer.cs">
+      <DependentUpon>LoginForm.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\MainForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\MainForm.Designer.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Pages\DashboardPage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\DashboardPage.Designer.cs">
+      <DependentUpon>DashboardPage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\RecipePage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\RecipePage.Designer.cs">
+      <DependentUpon>RecipePage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\DevicePage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\DevicePage.Designer.cs">
+      <DependentUpon>DevicePage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\ReportPage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\ReportPage.Designer.cs">
+      <DependentUpon>ReportPage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\AlarmPage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\AlarmPage.Designer.cs">
+      <DependentUpon>AlarmPage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\DebugPage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\DebugPage.Designer.cs">
+      <DependentUpon>DebugPage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\UserPage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\UserPage.Designer.cs">
+      <DependentUpon>UserPage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\SettingsPage.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Pages\SettingsPage.Designer.cs">
+      <DependentUpon>SettingsPage.cs</DependentUpon>
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Dialogs\DeviceEditDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\DeviceEditDialog.Designer.cs">
+      <DependentUpon>DeviceEditDialog.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\RecipeEditDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\RecipeEditDialog.Designer.cs">
+      <DependentUpon>RecipeEditDialog.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\UserEditDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\UserEditDialog.Designer.cs">
+      <DependentUpon>UserEditDialog.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\PasswordDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\PasswordDialog.Designer.cs">
+      <DependentUpon>PasswordDialog.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\ScanDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\ScanDialog.Designer.cs">
+      <DependentUpon>ScanDialog.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\ProductDetailDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Dialogs\ProductDetailDialog.Designer.cs">
+      <DependentUpon>ProductDetailDialog.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
   </ItemGroup>
 </Project>

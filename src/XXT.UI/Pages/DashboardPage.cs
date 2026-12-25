@@ -10,7 +10,7 @@ using XXT.UI.Forms;
 
 namespace XXT.UI.Pages
 {
-    public class DashboardPage : UserControl, IPageActivated
+    public partial class DashboardPage : UserControl, IPageActivated
     {
         private readonly AppServices _services;
         private readonly User _user;
@@ -18,19 +18,6 @@ namespace XXT.UI.Pages
         private readonly List<CabinetPanel> _cabinetPanels = new List<CabinetPanel>();
         private readonly List<MenuTab> _pageTabs = new List<MenuTab>();
         private ChannelCard[] _channelCards = new ChannelCard[0];
-        private Panel _statsPanel;
-        private Panel _mainPanel;
-        private Panel _channelsHeader;
-        private Panel _channelsPanel;
-        private Panel _rightPanel;
-        private RoundedPanel _chartCard;
-        private RoundedPanel _alarmCard;
-        private TrendChart _chart;
-        private AlarmFeed _alarmFeed;
-        private GlyphButton _btnPrev;
-        private GlyphButton _btnNext;
-        private UIButton _btnScan;
-        private UILabel _lblPageInfo;
         private ScanDialog _scanDialog;
         private EngineSnapshot _lastSnapshot;
         private string _layoutKey = string.Empty;
@@ -39,35 +26,24 @@ namespace XXT.UI.Pages
         private bool _subscribed;
         private bool _built;
 
-        public DashboardPage(AppServices services, User user = null)
+        public DashboardPage()
+        {
+            InitializeComponent();
+            _cards.AddRange(new[] { statCard1, statCard2, statCard3, statCard4, statCard5 });
+            WireEvents();
+        }
+
+        public DashboardPage(AppServices services, User user) : this()
         {
             _services = services;
             _user = user;
-            BackColor = Theme.Bg;
             DoubleBuffered = true;
-            BuildUi();
+            RebuildChannelsLayout();
+            _built = true;
         }
 
-        public int CabinetPageCount { get { return _pageCount; } }
-        public int CurrentCabinetPage { get { return _pageIndex; } }
-
-        private void BuildUi()
+        private void WireEvents()
         {
-            _statsPanel = new Panel { BackColor = Theme.Bg };
-            Controls.Add(_statsPanel);
-
-            _cards.Add(new StatCard { Title = "运行通道", Value = "0 / " + _services.Settings.ChannelCount, Accent = Theme.Primary, Glyph = "\uE945", Subtitle = "设备在线 0 / 0" });
-            _cards.Add(new StatCard { Title = "今日产出", Value = "0", Unit = "只", Accent = Theme.Cyan, Glyph = "\uE8A5", Subtitle = "良品 0 · 不良 0" });
-            _cards.Add(new StatCard { Title = "今日良率", Value = "0.0", Unit = "%", Accent = Theme.Success, Glyph = "\uE9D9", Subtitle = "等待首批测试完成" });
-            _cards.Add(new StatCard { Title = "平均温度", Value = "25.0", Unit = "℃", Accent = Theme.Warning, Glyph = "\uE945", Subtitle = "运行通道平均温度" });
-            _cards.Add(new StatCard { Title = "未确认报警", Value = "0", Unit = "条", Accent = Theme.Danger, Glyph = "\uE7BA", Subtitle = "当前无未确认报警" });
-            _statsPanel.Controls.AddRange(_cards.ToArray());
-
-            _mainPanel = new Panel { BackColor = Theme.Bg };
-            Controls.Add(_mainPanel);
-
-            // 库位分页条：库位 A / 库位 B ... 上一页 / 下一页 + 扫码上料入口
-            _channelsHeader = new Panel { BackColor = Theme.Card };
             _channelsHeader.Paint += delegate(object s, PaintEventArgs e)
             {
                 using (var pen = new Pen(Theme.Divider, 1f))
@@ -75,59 +51,13 @@ namespace XXT.UI.Pages
                     e.Graphics.DrawLine(pen, 0, _channelsHeader.Height - 1, _channelsHeader.Width, _channelsHeader.Height - 1);
                 }
             };
-            _mainPanel.Controls.Add(_channelsHeader);
-
-            _btnPrev = new GlyphButton { Glyph = "\uE76B", Size = new Size(28, 28) };
             _btnPrev.Click += delegate { ShowCabinetPage(_pageIndex - 1); };
-            _channelsHeader.Controls.Add(_btnPrev);
-
-            _btnNext = new GlyphButton { Glyph = "\uE76C", Size = new Size(28, 28) };
             _btnNext.Click += delegate { ShowCabinetPage(_pageIndex + 1); };
-            _channelsHeader.Controls.Add(_btnNext);
-
-            _lblPageInfo = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Card,
-                Font = Theme.Font(8.4f),
-                ForeColor = Theme.Muted,
-                TextAlign = ContentAlignment.MiddleLeft,
-                StyleCustomMode = true,
-                Text = string.Empty
-            };
-            _channelsHeader.Controls.Add(_lblPageInfo);
-
-            _btnScan = Ui.Button("扫码上料", Theme.Primary, 100, 28, delegate { OpenScanDialog(); });
-            _channelsHeader.Controls.Add(_btnScan);
-
-            // 通道区域：每页一个库位（不滚动），通过库位标签/翻页按钮切换
-            _channelsPanel = new Panel { BackColor = Theme.Bg, AutoScroll = false };
-            _mainPanel.Controls.Add(_channelsPanel);
-            RebuildChannelsLayout();
-
-            // 右侧趋势与报警
-            _rightPanel = new Panel { BackColor = Theme.Bg };
-            _mainPanel.Controls.Add(_rightPanel);
-
-            _chartCard = new RoundedPanel { Accent = Theme.Primary };
-            var lblChartTitle = Ui.Label("温度趋势", 10f, Theme.Text, true);
-            lblChartTitle.Location = new Point(16, 12);
-            var lblChartSub = Ui.Label("运行通道平均温度 (℃)", 8.2f, Theme.Muted);
-            lblChartSub.Location = new Point(16, 34);
-            _chart = new TrendChart();
-            _chartCard.Controls.AddRange(new Control[] { lblChartTitle, lblChartSub, _chart });
-            _rightPanel.Controls.Add(_chartCard);
-
-            _alarmCard = new RoundedPanel { Accent = Theme.Warning };
-            var lblAlarmTitle = Ui.Label("实时报警", 10f, Theme.Text, true);
-            lblAlarmTitle.Location = new Point(16, 12);
-            var lblAlarmSub = Ui.Label("按最新时间排序 · 最近 6 条", 8.2f, Theme.Muted);
-            lblAlarmSub.Location = new Point(16, 34);
-            _alarmFeed = new AlarmFeed();
-            _alarmCard.Controls.AddRange(new Control[] { lblAlarmTitle, lblAlarmSub, _alarmFeed });
-            _rightPanel.Controls.Add(_alarmCard);
-            _built = true;
+            _btnScan.Click += delegate { OpenScanDialog(); };
         }
+
+        public int CabinetPageCount { get { return _pageCount; } }
+        public int CurrentCabinetPage { get { return _pageIndex; } }
 
         /// <summary>按设置重建库位与行列布局（布局未变化时直接返回）。</summary>
         private void RebuildChannelsLayout()
@@ -141,6 +71,12 @@ namespace XXT.UI.Pages
             if (key == _layoutKey) return;
             _layoutKey = key;
 
+            if (_lblDesignHint != null)
+            {
+                _channelsPanel.Controls.Remove(_lblDesignHint);
+                _lblDesignHint.Dispose();
+                _lblDesignHint = null;
+            }
             foreach (var old in _cabinetPanels)
             {
                 _channelsPanel.Controls.Remove(old);
@@ -183,7 +119,7 @@ namespace XXT.UI.Pages
                             Row = row,
                             Col = col,
                             PositionCode = SlotCodeParser.FormatPosition(index, rows, cols),
-                            SlotText = "第 " + (row + 1) + " 行 第 " + (col + 1) + " 列",
+                            SlotText = "第 " + (row + 1) + " 行 " + "第 " + (col + 1) + " 列",
                             State = ChannelState.Idle,
                             StateText = DisplayNames.Of(ChannelState.Idle),
                             CurrentTemp = 25.0,

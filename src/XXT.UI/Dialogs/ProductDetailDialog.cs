@@ -15,35 +15,28 @@ namespace XXT.UI.Dialogs
     /// 产品详细数据窗口：双击通道卡片弹出，展示产品基本数据、温度趋势图表、工艺步骤与历史测试记录，
     /// 测试过程中每秒自动刷新。
     /// </summary>
-    public class ProductDetailDialog : Form
+    public partial class ProductDetailDialog : Form
     {
         private readonly AppServices _services;
         private readonly int _index;
-        private UILabel _lblTitle;
-        private UILabel _lblSn;
-        private UILabel _lblPosition;
-        private UILabel _lblMeta;
-        private Panel _stateBadge;
-        private UILabel _lblState;
         private readonly List<StatCard> _kpis = new List<StatCard>();
-        private ProductTempChart _chart;
-        private KeyValueList _info;
-        private UILabel _lblStepSummary;
-        private UILabel _lblRecordSummary;
-        private UIDataGridView _gridSteps;
-        private UIDataGridView _gridRecords;
-        private UIButton _btnUnload;
         private Timer _timer;
         private ChannelDetail _detail;
         private string _stepSignature = string.Empty;
         private string _recordSignature = string.Empty;
 
-        public ProductDetailDialog(AppServices services, int channelIndex)
+        public ProductDetailDialog()
+        {
+            InitializeComponent();
+            _kpis.AddRange(new[] { statCard1, statCard2, statCard3, statCard4, statCard5, statCard6 });
+            WireEvents();
+        }
+
+        public ProductDetailDialog(AppServices services, int channelIndex) : this()
         {
             _services = services;
             _index = channelIndex;
 
-            BuildUi();
             _services.Engine.SnapshotUpdated += OnEngineSnapshot;
             _timer = new Timer { Interval = 1000 };
             _timer.Tick += delegate { RefreshData(); };
@@ -51,196 +44,13 @@ namespace XXT.UI.Dialogs
             RefreshData();
         }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
-            ShowInTaskbar = false;
-            Size = new Size(1000, 752);
-            BackColor = Theme.Bg;
-            Font = Theme.Font(9.5f);
-            DoubleBuffered = true;
-            KeyPreview = true;
-            Text = "产品详细数据";
-
-            var top = new Panel { BackColor = Theme.Bg };
-            top.SetBounds(0, 0, 1000, 752);
-            Controls.Add(top);
-
-            _lblTitle = Ui.Label("产品详细数据", 9.8f, Theme.ChromeText, true);
-            _lblTitle.AutoSize = false;
-            _lblTitle.BackColor = Theme.Chrome;
-            _lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            _lblTitle.SetBounds(16, 0, 460, 34);
-            _lblTitle.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e); };
-            top.Controls.Add(_lblTitle);
-
-            var btnClose = new ChromeButton { Kind = ChromeButtonKind.Close, Location = new Point(1000 - 44, 0), Size = new Size(44, 34) };
-            btnClose.Click += delegate { Close(); };
-            top.Controls.Add(btnClose);
-
-            // 头部：条码 / 位置 / 状态
-            var header = new RoundedPanel { Accent = Theme.Primary, FillColor = Theme.Card, BackColor = Theme.Card };
-            header.SetBounds(16, 44, 968, 62);
-            top.Controls.Add(header);
-
-            _lblSn = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Card,
-                Font = Theme.Mono(15f, FontStyle.Bold),
-                ForeColor = Theme.Text,
-                TextAlign = ContentAlignment.MiddleLeft,
-                StyleCustomMode = true,
-                Location = new Point(16, 5),
-                Size = new Size(460, 28)
-            };
-            header.Controls.Add(_lblSn);
-
-            _lblPosition = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Card,
-                Font = Theme.Font(8.8f),
-                ForeColor = Theme.Muted,
-                TextAlign = ContentAlignment.MiddleLeft,
-                StyleCustomMode = true,
-                Location = new Point(16, 34),
-                Size = new Size(392, 20)
-            };
-            header.Controls.Add(_lblPosition);
-
-            _lblMeta = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Card,
-                Font = Theme.Font(8.3f),
-                ForeColor = Theme.Muted,
-                TextAlign = ContentAlignment.MiddleRight,
-                StyleCustomMode = true,
-                Location = new Point(404, 34),
-                Size = new Size(430, 20)
-            };
-            header.Controls.Add(_lblMeta);
-
-            _stateBadge = new Panel { BackColor = Theme.Primary, Location = new Point(940 - 100, 14), Size = new Size(100, 32) };
-            _lblState = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Color.Transparent,
-                ForeColor = Color.White,
-                Font = Theme.Font(9.6f, FontStyle.Bold),
-                TextAlign = ContentAlignment.MiddleCenter,
-                StyleCustomMode = true,
-                Dock = DockStyle.Fill
-            };
-            _stateBadge.Controls.Add(_lblState);
-            header.Controls.Add(_stateBadge);
-
-            // KPI 卡片
-            var kpiTitles = new[] { "当前温度", "最高温度", "最低温度", "平均温度", "已运行时长", "测试进度" };
-            var kpiAccents = new[] { Theme.Primary, Theme.Warning, Theme.Cyan, Theme.Primary, Theme.Purple, Theme.Success };
-            var kpiGlyphs = new[] { "\uE945", "\uE74A", "\uE74B", "\uE9D9", "\uE916", "\uE9D2" };
-            const int kpiGap = 8;
-            var kpiW = (968 - kpiGap * 5) / 6;
-            for (var i = 0; i < 6; i++)
-            {
-                var card = new StatCard { Title = kpiTitles[i], Accent = kpiAccents[i], Glyph = kpiGlyphs[i], Value = "--", Subtitle = string.Empty };
-                card.SetBounds(16 + i * (kpiW + kpiGap), 114, kpiW, 96);
-                top.Controls.Add(card);
-                _kpis.Add(card);
-            }
-
-            // 温度曲线
-            var chartCard = new RoundedPanel { Accent = Theme.Primary, FillColor = Theme.Card, BackColor = Theme.Card };
-            chartCard.SetBounds(16, 218, 616, 304);
-            top.Controls.Add(chartCard);
-            var lblChart = Ui.Label("温度曲线", 10f, Theme.Text, true);
-            lblChart.Location = new Point(16, 12);
-            chartCard.Controls.Add(lblChart);
-            var lblChartSub = Ui.Label("实测温度 · 设定温度 · 允许偏差带 · 硬超温保护线", 8.2f, Theme.Muted);
-            lblChartSub.Location = new Point(16, 35);
-            chartCard.Controls.Add(lblChartSub);
-            _chart = new ProductTempChart { Location = new Point(8, 56), Size = new Size(600, 240) };
-            chartCard.Controls.Add(_chart);
-
-            // 基本信息
-            var infoCard = new RoundedPanel { Accent = Theme.Cyan, FillColor = Theme.Card, BackColor = Theme.Card };
-            infoCard.SetBounds(644, 218, 340, 304);
-            top.Controls.Add(infoCard);
-            var lblInfo = Ui.Label("基本信息", 10f, Theme.Text, true);
-            lblInfo.Location = new Point(16, 12);
-            infoCard.Controls.Add(lblInfo);
-            var lblInfoSub = Ui.Label("产品 / 工艺 / 运行数据", 8.2f, Theme.Muted);
-            lblInfoSub.Location = new Point(16, 35);
-            infoCard.Controls.Add(lblInfoSub);
-            _info = new KeyValueList { Location = new Point(16, 58), Size = new Size(308, 234) };
-            infoCard.Controls.Add(_info);
-
-            // 工艺步骤
-            var stepCard = new RoundedPanel { Accent = Theme.Warning, FillColor = Theme.Card, BackColor = Theme.Card };
-            stepCard.SetBounds(16, 534, 616, 152);
-            top.Controls.Add(stepCard);
-            var lblSteps = Ui.Label("工艺步骤", 10f, Theme.Text, true);
-            lblSteps.Location = new Point(16, 11);
-            stepCard.Controls.Add(lblSteps);
-            _lblStepSummary = Ui.Label("", 8.2f, Theme.Muted);
-            _lblStepSummary.Location = new Point(84, 14);
-            stepCard.Controls.Add(_lblStepSummary);
-            _gridSteps = new UIDataGridView { Location = new Point(10, 40), Size = new Size(596, 102) };
-            Ui.StyleGrid(_gridSteps);
-            _gridSteps.RowTemplate.Height = 24;
-            _gridSteps.ColumnHeadersHeight = 26;
-            Ui.AddColumns(_gridSteps, new[]
-            {
-                new ColSpec { Header = "序号", Property = "Index", Weight = 50, Fill = false },
-                new ColSpec { Header = "步骤名称", Property = "Name", Weight = 100 },
-                new ColSpec { Header = "设定温度(℃)", Property = "SetTemperature", Weight = 100, Fill = false, Format = "0.0" },
-                new ColSpec { Header = "电压(V)", Property = "SetVoltage", Weight = 68, Fill = false, Format = "0.0" },
-                new ColSpec { Header = "电流(A)", Property = "SetCurrent", Weight = 68, Fill = false, Format = "0.00" },
-                new ColSpec { Header = "拉载", Property = "LoadText", Weight = 54, Fill = false },
-                new ColSpec { Header = "工艺时长", Property = "DurationText", Weight = 78, Fill = false },
-                new ColSpec { Header = "状态", Property = "Status", Weight = 76, Fill = false }
-            });
-            stepCard.Controls.Add(_gridSteps);
-
-            // 历史测试记录
-            var recordCard = new RoundedPanel { Accent = Theme.Success, FillColor = Theme.Card, BackColor = Theme.Card };
-            recordCard.SetBounds(644, 534, 340, 152);
-            top.Controls.Add(recordCard);
-            var lblRecords = Ui.Label("历史测试记录", 10f, Theme.Text, true);
-            lblRecords.Location = new Point(16, 11);
-            recordCard.Controls.Add(lblRecords);
-            _lblRecordSummary = Ui.Label("", 8.2f, Theme.Muted);
-            _lblRecordSummary.Location = new Point(108, 14);
-            recordCard.Controls.Add(_lblRecordSummary);
-            _gridRecords = new UIDataGridView { Location = new Point(10, 40), Size = new Size(320, 102) };
-            Ui.StyleGrid(_gridRecords);
-            _gridRecords.RowTemplate.Height = 24;
-            _gridRecords.ColumnHeadersHeight = 26;
-            Ui.AddColumns(_gridRecords, new[]
-            {
-                new ColSpec { Header = "完成时间", Property = "TimeText", Weight = 128, Fill = false },
-                new ColSpec { Header = "结果", Property = "ResultText", Weight = 54, Fill = false },
-                new ColSpec { Header = "平均温度(℃)", Property = "AvgText", Weight = 10 }
-            });
-            recordCard.Controls.Add(_gridRecords);
-
-            // 底部操作
-            _btnUnload = Ui.GhostButton("下料", Theme.Warning, 96, 36, delegate { Unload(); });
-            _btnUnload.Location = new Point(16, 698);
-            _btnUnload.Visible = false;
-            top.Controls.Add(_btnUnload);
-
-            var lblHint = Ui.Label("数据每秒自动刷新；测试中双击卡片不会影响运行。", 8.2f, Theme.Muted);
-            lblHint.AutoSize = false;
-            lblHint.SetBounds(124, 704, 420, 20);
-            top.Controls.Add(lblHint);
-
-            var btnCloseBottom = Ui.Button("关闭", Theme.Primary, 104, 38, delegate { Close(); });
-            btnCloseBottom.Location = new Point(1000 - 120, 696);
-            top.Controls.Add(btnCloseBottom);
-
+            Ui.HookFitColumns(_gridSteps);
+            Ui.HookFitColumns(_gridRecords);
+            chromeButton1.Click += delegate { Close(); };
+            uIButton1.Click += delegate { Close(); };
+            _btnUnload.Click += delegate { Unload(); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { e.Handled = true; Close(); }

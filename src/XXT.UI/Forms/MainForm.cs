@@ -15,23 +15,10 @@ namespace XXT.UI.Forms
         void OnActivated();
     }
 
-    public class MainForm : Form
+    public partial class MainForm : Form
     {
         private readonly AppServices _services;
         private readonly User _user;
-        private Panel _titleBar;
-        private Panel _menuBar;
-        private Panel _pageHost;
-        private UILabel _lblBrand;
-        private UILabel _lblStation;
-        private UILabel _lblSubtitle;
-        private UILabel _lblClock;
-        private UILabel _lblUser;
-        private StatusChip _chipStatus;
-        private TitleButton _btnLogout;
-        private ChromeButton _btnMin;
-        private ChromeButton _btnMax;
-        private ChromeButton _btnClose;
         private Timer _clockTimer;
         private MenuTab _activeTab;
         private readonly Dictionary<string, MenuTab> _tabs = new Dictionary<string, MenuTab>();
@@ -52,32 +39,63 @@ namespace XXT.UI.Forms
             public UserRole MinRole;
         }
 
-        public MainForm(AppServices services, User user)
+        public MainForm()
+        {
+            InitializeComponent();
+            WireEvents();
+            _clockTimer = new Timer { Interval = 1000 };
+            _clockTimer.Tick += delegate { UpdateClock(); };
+        }
+
+        public MainForm(AppServices services, User user) : this()
         {
             _services = services;
             _user = user;
-
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1440, 900);
-            MinimumSize = new Size(1280, 800);
-            BackColor = Theme.Bg;
-            Font = Theme.Font(9.5f);
             DoubleBuffered = true;
-            KeyPreview = true;
             Text = _services.Settings.SystemName;
+            _lblBrand.Text = _services.Settings.SystemName;
+            _lblStation.Text = _services.Settings.StationName;
+            _lblUser.Text = _user.DisplayName + " · " + _user.UserName + "（" + DisplayNames.Of(_user.Role) + "）";
+            _chipStatus.Text = "初始化中";
+            _chipStatus.DotColor = Theme.Primary;
 
             DefinePages();
-            BuildTitleBar();
-            BuildMenuBar();
-
-            _pageHost = new Panel { BackColor = Theme.Bg, Padding = new Padding(12, 10, 12, 12) };
-            Controls.Add(_pageHost);
-
-            _clockTimer = new Timer { Interval = 1000 };
-            _clockTimer.Tick += delegate { UpdateClock(); };
-
+            BuildMenuTabs();
             _services.Engine.SnapshotUpdated += OnEngineSnapshot;
+        }
+
+        private void WireEvents()
+        {
+            _titleBar.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
+            };
+            _titleBar.DoubleClick += delegate { ToggleMaximize(); };
+            _lblBrand.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
+            };
+            _lblBrand.DoubleClick += delegate { ToggleMaximize(); };
+            _lblClock.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
+            };
+            _lblUser.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
+            };
+            _btnLogout.Click += OnLogoutClicked;
+            _btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
+            _btnMax.Click += delegate { ToggleMaximize(); };
+            _btnClose.Click += OnCloseClick;
+            _menuBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border, 1f))
+                {
+                    e.Graphics.DrawLine(pen, 0, _menuBar.Height - 1, _menuBar.Width, _menuBar.Height - 1);
+                }
+            };
+            _lblClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
         }
 
         private void DefinePages()
@@ -99,85 +117,6 @@ namespace XXT.UI.Forms
         }
 
         // ---------------- 顶部标题栏 ----------------
-
-        private void BuildTitleBar()
-        {
-            _titleBar = new Panel { BackColor = Theme.Chrome };
-            _titleBar.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-            _titleBar.DoubleClick += delegate { ToggleMaximize(); };
-
-            _lblBrand = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Chrome,
-                Font = Theme.Font(9.6f, FontStyle.Bold),
-                ForeColor = Theme.ChromeText,
-                Text = _services.Settings.SystemName,
-                TextAlign = ContentAlignment.MiddleLeft,
-                StyleCustomMode = true
-            };
-            _lblBrand.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-            _lblBrand.DoubleClick += delegate { ToggleMaximize(); };
-
-            _lblStation = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Chrome,
-                Font = Theme.Font(8.4f),
-                ForeColor = Theme.ChromeMuted,
-                Text = _services.Settings.StationName,
-                TextAlign = ContentAlignment.MiddleLeft,
-                StyleCustomMode = true
-            };
-
-            _chipStatus = new StatusChip { Text = "初始化中", DotColor = Theme.Primary };
-            _lblClock = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Chrome,
-                Font = Theme.Mono(9f),
-                ForeColor = Theme.ChromeText,
-                TextAlign = ContentAlignment.MiddleRight,
-                StyleCustomMode = true
-            };
-            _lblUser = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.Chrome,
-                Font = Theme.Font(8.6f),
-                ForeColor = Theme.ChromeMuted,
-                Text = _user.DisplayName + " · " + _user.UserName + "（" + DisplayNames.Of(_user.Role) + "）",
-                TextAlign = ContentAlignment.MiddleRight,
-                StyleCustomMode = true
-            };
-            _lblClock.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-            _lblUser.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-
-            _btnLogout = new TitleButton { Text = "注销" };
-            _btnLogout.Click += OnLogoutClicked;
-
-            _btnMin = new ChromeButton { Kind = ChromeButtonKind.Minimize };
-            _btnMax = new ChromeButton { Kind = ChromeButtonKind.Maximize };
-            _btnClose = new ChromeButton { Kind = ChromeButtonKind.Close };
-            _btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
-            _btnMax.Click += delegate { ToggleMaximize(); };
-            _btnClose.Click += OnCloseClick;
-
-            _titleBar.Controls.AddRange(new Control[] { _lblBrand, _lblStation, _chipStatus, _lblClock, _lblUser, _btnLogout, _btnMin, _btnMax, _btnClose });
-            Controls.Add(_titleBar);
-        }
 
         private void LayoutTitleBar()
         {
@@ -201,39 +140,27 @@ namespace XXT.UI.Forms
 
         // ---------------- 顶部菜单栏 ----------------
 
-        private void BuildMenuBar()
+        private void BuildMenuTabs()
         {
-            _menuBar = new Panel { BackColor = Theme.MenuBg };
-            _menuBar.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (var pen = new Pen(Theme.Border, 1f))
-                {
-                    e.Graphics.DrawLine(pen, 0, _menuBar.Height - 1, _menuBar.Width, _menuBar.Height - 1);
-                }
-            };
-
+            _tabs["dashboard"] = tabDashboard;
+            _tabs["recipes"] = tabRecipes;
+            _tabs["devices"] = tabDevices;
+            _tabs["reports"] = tabReports;
+            _tabs["alarms"] = tabAlarms;
+            _tabs["debug"] = tabDebug;
+            _tabs["users"] = tabUsers;
+            _tabs["settings"] = tabSettings;
             foreach (var key in _navOrder)
             {
-                var meta = _metas[key];
-                if (_user.Role < meta.MinRole) continue;
-                var tab = new MenuTab { Key = key, Text = meta.Title, Height = 36 };
+                MenuTab tab;
+                if (!_tabs.TryGetValue(key, out tab)) continue;
+                var allowed = _user.Role >= _metas[key].MinRole;
+                tab.Visible = allowed;
+                if (!allowed) continue;
                 var tabKey = key;
                 tab.Click += delegate { SelectPage(tabKey); };
-                _tabs[key] = tab;
-                _menuBar.Controls.Add(tab);
             }
-
-            _lblSubtitle = new UILabel
-            {
-                AutoSize = false,
-                BackColor = Theme.MenuBg,
-                Font = Theme.Font(8.5f),
-                ForeColor = Theme.Muted,
-                TextAlign = ContentAlignment.MiddleRight,
-                StyleCustomMode = true
-            };
-            _menuBar.Controls.Add(_lblSubtitle);
-            Controls.Add(_menuBar);
+            _lblSubtitle.BringToFront();
         }
 
         private void LayoutMenuBar()
@@ -244,6 +171,7 @@ namespace XXT.UI.Forms
             {
                 MenuTab tab;
                 if (!_tabs.TryGetValue(key, out tab)) continue;
+                if (!tab.Visible) continue;
                 var width = TextRenderer.MeasureText(tab.Text, Theme.Font(9.5f, FontStyle.Bold)).Width + 26;
                 tab.SetBounds(x, 0, width, 36);
                 x += width;
@@ -478,43 +406,6 @@ namespace XXT.UI.Forms
         }
 
         /// <summary>标题栏文字按钮（扁平，深色背景）。</summary>
-        private class TitleButton : Control
-        {
-            private bool _hover;
 
-            public TitleButton()
-            {
-                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                BackColor = Theme.Chrome;
-                Font = Theme.Font(8.4f);
-                Cursor = Cursors.Hand;
-                Size = new Size(46, 24);
-            }
-
-            protected override void OnMouseEnter(EventArgs e)
-            {
-                _hover = true;
-                Invalidate();
-                base.OnMouseEnter(e);
-            }
-
-            protected override void OnMouseLeave(EventArgs e)
-            {
-                _hover = false;
-                Invalidate();
-                base.OnMouseLeave(e);
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g = e.Graphics;
-                g.Clear(_hover ? Color.FromArgb(74, 88, 98) : BackColor);
-                using (var brush = new SolidBrush(Theme.ChromeText))
-                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    g.DrawString(Text, Font, brush, ClientRectangle, sf);
-                }
-            }
-        }
     }
 }

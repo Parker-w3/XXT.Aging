@@ -24,140 +24,35 @@ namespace XXT.UI.Dialogs
     }
 
     /// <summary>配方新增/编辑对话框。</summary>
-    public class RecipeEditDialog : Form
+    public partial class RecipeEditDialog : Form
     {
-        private readonly AppServices _services;
-        private readonly Recipe _editing;
-        private UITextBox _txtName;
-        private UITextBox _txtModel;
-        private UITextBox _txtVersion;
-        private UITextBox _txtTarget;
-        private UITextBox _txtTolerance;
-        private UITextBox _txtMinutes;
-        private UITextBox _txtDescription;
-        private UISwitch _swEnabled;
-        private UIDataGridView _grid;
+        private AppServices _services;
+        private Recipe _editing;
         private BindingList<RecipeStepRow> _steps;
 
-        public RecipeEditDialog(AppServices services, Recipe existing)
+        public RecipeEditDialog()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public RecipeEditDialog(AppServices services, Recipe existing) : this()
         {
             _services = services;
             _editing = existing;
-            BuildUi();
             LoadData();
         }
 
         public Recipe Result { get; private set; }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(760, 648);
-            BackColor = Color.White;
-            Font = Theme.Font(9.5f);
-            DoubleBuffered = true;
-            Text = _editing == null ? "新增配方" : "编辑配方";
-            KeyPreview = true;
-
-            var lblTitle = Ui.Label(_editing == null ? "新增配方" : "编辑配方", 9.8f, Theme.ChromeText, true);
-            lblTitle.AutoSize = false;
-            lblTitle.BackColor = Theme.Chrome;
-            lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblTitle.SetBounds(16, 0, 420, 34);
-            Controls.Add(lblTitle);
-
-            var btnClose = new ChromeButton { Kind = ChromeButtonKind.Close, Location = new Point(760 - 44, 0), Size = new Size(44, 34) };
-            btnClose.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnClose);
-
-            AddLabel("配方名称", 22, 66);
-            _txtName = Ui.TextBox(340, "例如：电源适配器高温老化");
-            _txtName.Location = new Point(22, 88);
-            Controls.Add(_txtName);
-
-            AddLabel("适用机种", 374, 66);
-            _txtModel = Ui.TextBox(170, "例如：XXT-65W");
-            _txtModel.Location = new Point(374, 88);
-            Controls.Add(_txtModel);
-
-            AddLabel("版本", 556, 66);
-            _txtVersion = Ui.TextBox(176, "V1.0");
-            _txtVersion.Location = new Point(556, 88);
-            Controls.Add(_txtVersion);
-
-            AddLabel("目标温度 (℃)", 22, 138);
-            _txtTarget = Ui.TextBox(120, "65");
-            _txtTarget.Location = new Point(22, 160);
-            Controls.Add(_txtTarget);
-
-            AddLabel("温度公差 (±℃)", 154, 138);
-            _txtTolerance = Ui.TextBox(120, "3");
-            _txtTolerance.Location = new Point(154, 160);
-            Controls.Add(_txtTolerance);
-
-            AddLabel("总时长 (分钟)", 286, 138);
-            _txtMinutes = Ui.TextBox(130, "480");
-            _txtMinutes.Location = new Point(286, 160);
-            Controls.Add(_txtMinutes);
-
-            var lblSw = Ui.Label("启用配方", 9f, Theme.Text, true);
-            lblSw.Location = new Point(464, 168);
-            Controls.Add(lblSw);
-            _swEnabled = Ui.Switch(true);
-            _swEnabled.Location = new Point(538, 162);
-            Controls.Add(_swEnabled);
-
-            AddLabel("配方说明", 22, 212);
-            _txtDescription = Ui.TextBox(712, "简要说明该配方的适用场景");
-            _txtDescription.Location = new Point(22, 234);
-            _txtDescription.Multiline = true;
-            _txtDescription.Size = new Size(712, 46);
-            Controls.Add(_txtDescription);
-
-            var lblSteps = Ui.Label("老化步骤", 10f, Theme.Text, true);
-            lblSteps.Location = new Point(22, 294);
-            Controls.Add(lblSteps);
-
-            var btnAddStep = Ui.GhostButton("添加步骤", Theme.Primary, 90, 32, delegate { AddStep(); });
-            btnAddStep.Location = new Point(542, 288);
-            Controls.Add(btnAddStep);
-
-            var btnDelStep = Ui.GhostButton("删除步骤", Theme.Danger, 90, 32, delegate { RemoveStep(); });
-            btnDelStep.Location = new Point(644, 288);
-            Controls.Add(btnDelStep);
-
-            _grid = new UIDataGridView { Location = new Point(22, 328), Size = new Size(712, 232) };
-            Ui.StyleGrid(_grid);
-            _grid.ReadOnly = false;
-            _grid.AllowUserToAddRows = false;
-            _grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
-            _grid.EditMode = DataGridViewEditMode.EditOnEnter;
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "序号", DataPropertyName = "Seq", FillWeight = 62, ReadOnly = true, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter } });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "步骤名称", DataPropertyName = "Name", FillWeight = 130 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "时长 (秒)", DataPropertyName = "DurationSeconds", FillWeight = 80 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "温度 (℃)", DataPropertyName = "SetTemperature", FillWeight = 78, DefaultCellStyle = new DataGridViewCellStyle { Format = "0.0" } });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "电压 (V)", DataPropertyName = "SetVoltage", FillWeight = 74, DefaultCellStyle = new DataGridViewCellStyle { Format = "0.0" } });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "电流 (A)", DataPropertyName = "SetCurrent", FillWeight = 74, DefaultCellStyle = new DataGridViewCellStyle { Format = "0.0" } });
-            _grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "带载", DataPropertyName = "LoadOn", FillWeight = 48 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "备注", DataPropertyName = "Remark", FillWeight = 140 });
-            foreach (DataGridViewColumn col in _grid.Columns)
-            {
-                col.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-                col.Tag = (int)col.FillWeight;
-            }
-            _grid.DataBindingComplete += delegate { XXT.UI.Ui.FitColumns(_grid); };
-            _grid.SizeChanged += delegate { XXT.UI.Ui.FitColumns(_grid); };
-            Controls.Add(_grid);
-
-            var btnCancel = Ui.GhostButton("取消", Theme.Muted, 104, 42, delegate { DialogResult = DialogResult.Cancel; Close(); });
-            btnCancel.Location = new Point(520, 578);
-            Controls.Add(btnCancel);
-
-            var btnSave = Ui.Button("保存配方", Theme.Primary, 114, 42, delegate { Save(); });
-            btnSave.Location = new Point(636, 578);
-            Controls.Add(btnSave);
-
+            Ui.HookFitColumns(_grid);
+            chromeButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton1.Click += delegate { AddStep(); };
+            uIButton2.Click += delegate { RemoveStep(); };
+            uIButton3.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton4.Click += delegate { Save(); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
@@ -185,13 +80,6 @@ namespace XXT.UI.Dialogs
             Resize += delegate { ApplyRegion(); };
         }
 
-        private void AddLabel(string text, int x, int y)
-        {
-            var label = Ui.Label(text, 9f, Theme.Text, true);
-            label.Location = new Point(x, y);
-            Controls.Add(label);
-        }
-
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
@@ -206,6 +94,8 @@ namespace XXT.UI.Dialogs
 
         private void LoadData()
         {
+            Text = _editing == null ? "新增配方" : "编辑配方";
+            uILabel1.Text = Text;
             _steps = new BindingList<RecipeStepRow>();
             if (_editing != null)
             {

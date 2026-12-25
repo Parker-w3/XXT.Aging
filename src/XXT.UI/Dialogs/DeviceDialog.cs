@@ -7,133 +7,37 @@ using XXT.Domain;
 
 namespace XXT.UI.Dialogs
 {
-    /// <summary>设备配置新增/编辑对话框：选择驱动类型、通讯地址与 JSON 驱动参数。</summary>
-    public class DeviceEditDialog : Form
+    /// <summary>设备配置新增/编辑对话框（界面布局见 DeviceEditDialog.Designer.cs，可在设计器中编辑）。</summary>
+    public partial class DeviceEditDialog : Form
     {
-        private readonly DeviceConfig _existing;
+        private DeviceConfig _existing;
         private readonly DeviceCategory[] _categories = (DeviceCategory[])Enum.GetValues(typeof(DeviceCategory));
-        private UITextBox _txtName;
-        private UIComboBox _cmbCategory;
-        private UIComboBox _cmbDriver;
-        private UITextBox _txtAddress;
-        private UITextBox _txtRemark;
-        private TextBox _txtParameters;
-        private UISwitch _swEnabled;
-        private UILabel _lblError;
         private bool _loading;
 
-        public DeviceEditDialog(DeviceConfig existing, IList<string> driverTypes)
+        public DeviceEditDialog()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public DeviceEditDialog(DeviceConfig existing, IList<string> driverTypes) : this()
         {
             _existing = existing;
             DriverTypes = driverTypes ?? new List<string>();
-            BuildUi();
+            _cmbDriver.Items.Clear();
+            foreach (var d in DriverTypes) _cmbDriver.Items.Add(d);
             LoadData();
         }
 
         public IList<string> DriverTypes { get; private set; }
         public DeviceConfig Result { get; private set; }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(640, 660);
-            BackColor = Color.White;
-            Font = Theme.Font(9.5f);
-            DoubleBuffered = true;
-            KeyPreview = true;
-            Text = _existing == null ? "新增设备" : "编辑设备";
-
-            var lblTitle = Ui.Label(_existing == null ? "新增设备" : "编辑设备", 9.8f, Theme.ChromeText, true);
-            lblTitle.AutoSize = false;
-            lblTitle.BackColor = Theme.Chrome;
-            lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblTitle.SetBounds(16, 0, 360, 34);
-            Controls.Add(lblTitle);
-
-            var btnClose = new ChromeButton { Kind = ChromeButtonKind.Close, Location = new Point(640 - 44, 0), Size = new Size(44, 34) };
-            btnClose.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnClose);
-
-            AddLabel("设备名称", 22, 50);
-            _txtName = Ui.TextBox(270, "例如：温箱 1#", 36);
-            _txtName.Location = new Point(22, 72);
-            Controls.Add(_txtName);
-
-            AddLabel("设备类别", 308, 50);
-            var catItems = new List<string>();
-            foreach (var c in _categories) catItems.Add(DisplayNames.Of(c));
-            _cmbCategory = Ui.Combo(150, catItems, 36);
-            _cmbCategory.Location = new Point(308, 72);
-            Controls.Add(_cmbCategory);
-
-            var lblEnabled = Ui.Label("启用设备", 9f, Theme.Text, true);
-            lblEnabled.Location = new Point(478, 50);
-            Controls.Add(lblEnabled);
-            _swEnabled = Ui.Switch(true);
-            _swEnabled.Location = new Point(478, 78);
-            Controls.Add(_swEnabled);
-
-            AddLabel("驱动类型", 22, 122);
-            _cmbDriver = Ui.Combo(260, DriverTypes, 36);
-            _cmbDriver.Location = new Point(22, 144);
+            chromeButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            uIButton2.Click += delegate { Save(); };
             _cmbDriver.SelectedIndexChanged += delegate { OnDriverChanged(); };
-            Controls.Add(_cmbDriver);
-
-            AddLabel("通讯地址", 300, 122);
-            _txtAddress = Ui.TextBox(318, "例如：192.168.1.31:502 或 COM3:9600", 36);
-            _txtAddress.Location = new Point(300, 144);
-            Controls.Add(_txtAddress);
-
-            var lblAddrHint = Ui.Label("Modbus TCP 填 IP:端口（默认 502）；串口类填 COMx:波特率；仿真驱动可留空", 8.1f, Theme.Muted);
-            lblAddrHint.Location = new Point(22, 186);
-            Controls.Add(lblAddrHint);
-
-            AddLabel("备注", 22, 214);
-            _txtRemark = Ui.TextBox(596, "设备用途或安装位置说明", 36);
-            _txtRemark.Location = new Point(22, 236);
-            Controls.Add(_txtRemark);
-
-            AddLabel("驱动参数（JSON，留空使用默认值）", 22, 286);
-            var lblParamHint = Ui.Label("ModbusTcp 可配置寄存器映射、站号、倍率与超时，无需改代码", 8.1f, Theme.Muted);
-            lblParamHint.Location = new Point(266, 288);
-            Controls.Add(lblParamHint);
-
-            _txtParameters = new TextBox
-            {
-                Location = new Point(22, 310),
-                Size = new Size(596, 198),
-                Multiline = true,
-                ScrollBars = ScrollBars.Vertical,
-                BorderStyle = BorderStyle.FixedSingle,
-                BackColor = Color.White,
-                ForeColor = Theme.Text,
-                Font = Theme.Mono(8.6f)
-            };
-            Controls.Add(_txtParameters);
-
-            var lblExample = Ui.Label("示例：{\"unitId\":1,\"tempReg\":0,\"tempScale\":0.1,\"targetTempReg\":10,\"targetTempScale\":0.1}", 7.9f, Theme.LightText);
-            lblExample.AutoSize = false;
-            lblExample.SetBounds(22, 518, 596, 16);
-            Controls.Add(lblExample);
-            var lblExample2 = Ui.Label("常用键：unitId / timeoutMs，寄存器键见上例；映射按设备手册调整，无需改代码", 7.9f, Theme.LightText);
-            lblExample2.AutoSize = false;
-            lblExample2.SetBounds(22, 538, 596, 16);
-            Controls.Add(lblExample2);
-
-            _lblError = Ui.Label(string.Empty, 8.8f, Theme.Danger);
-            _lblError.Location = new Point(22, 568);
-            _lblError.Text = " ";
-            Controls.Add(_lblError);
-
-            var btnCancel = Ui.GhostButton("取消", Theme.Muted, 104, 40, delegate { DialogResult = DialogResult.Cancel; Close(); });
-            btnCancel.Location = new Point(410, 602);
-            Controls.Add(btnCancel);
-
-            var btnSave = Ui.Button("保存配置", Theme.Primary, 104, 40, delegate { Save(); });
-            btnSave.Location = new Point(522, 602);
-            Controls.Add(btnSave);
-
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
@@ -151,16 +55,11 @@ namespace XXT.UI.Dialogs
             };
         }
 
-        private void AddLabel(string text, int x, int y)
-        {
-            var label = Ui.Label(text, 9f, Theme.Text, true);
-            label.Location = new Point(x, y);
-            Controls.Add(label);
-        }
-
         private void LoadData()
         {
             _loading = true;
+            Text = _existing == null ? "新增设备" : "编辑设备";
+            uILabel1.Text = Text;
             if (_existing == null)
             {
                 _cmbCategory.SelectedIndex = Array.IndexOf(_categories, DeviceCategory.TemperatureChamber);

@@ -173,99 +173,50 @@ namespace XXT.UI.Pages
         }
     }
 
-    public class DevicePage : UserControl, IPageActivated
+    public partial class DevicePage : UserControl, IPageActivated
     {
         private readonly AppServices _services;
         private readonly User _user;
-        private Panel _toolbar;
-        private RoundedPanel _gridCard;
-        private DeviceDetailPanel _detail;
-        private UIDataGridView _grid;
-        private UILabel _lblCount;
         private Timer _refreshTimer;
         private BindingList<DeviceRow> _rows;
         private long _selectedId;
+        private bool _built;
 
-        public DevicePage(AppServices services, User user)
+        public DevicePage()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public DevicePage(AppServices services, User user) : this()
         {
             _services = services;
             _user = user;
-            BackColor = Theme.Bg;
             DoubleBuffered = true;
-            BuildUi();
+            _built = true;
         }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            _toolbar = new Panel { BackColor = Theme.Bg };
-            Controls.Add(_toolbar);
-
-            var btnReload = Ui.Button("重载驱动", Theme.Primary, 96, 36, delegate
+            Ui.HookFitColumns(_grid);
+            uIButton1.Click += delegate
             {
                 _services.Devices.Reload();
                 LoadData();
                 Ui.Info(this, "已重新加载全部设备驱动。");
-            });
-            btnReload.Location = new Point(0, 2);
-            _toolbar.Controls.Add(btnReload);
-
-            var btnToggle = Ui.GhostButton("启用 / 停用", Theme.Primary, 104, 36, delegate { ToggleSelected(); });
-            btnToggle.Location = new Point(106, 2);
-            _toolbar.Controls.Add(btnToggle);
-
-            var btnTest = Ui.GhostButton("连接测试", Theme.Success, 96, 36, delegate { TestSelected(); });
-            btnTest.Location = new Point(220, 2);
-            _toolbar.Controls.Add(btnTest);
-
-            var btnRefresh = Ui.GhostButton("刷新列表", Theme.Muted, 96, 36, delegate { LoadData(); });
-            btnRefresh.Location = new Point(326, 2);
-            _toolbar.Controls.Add(btnRefresh);
-
-            var btnAdd = Ui.Button("新增设备", Theme.Primary, 96, 36, delegate { AddDevice(); });
-            btnAdd.Location = new Point(430, 2);
-            _toolbar.Controls.Add(btnAdd);
-
-            var btnEdit = Ui.GhostButton("编辑配置", Theme.Primary, 96, 36, delegate { EditDevice(); });
-            btnEdit.Location = new Point(532, 2);
-            _toolbar.Controls.Add(btnEdit);
-
-            var btnDelete = Ui.GhostButton("删除设备", Theme.Danger, 96, 36, delegate { DeleteDevice(); });
-            btnDelete.Location = new Point(634, 2);
-            _toolbar.Controls.Add(btnDelete);
-
-            _lblCount = new UILabel { AutoSize = false, Font = Theme.Font(8.8f), ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleRight, StyleCustomMode = true };
-            _toolbar.Controls.Add(_lblCount);
-
-            _gridCard = new RoundedPanel { Padding = new Padding(8, 6, 8, 8) };
-            Controls.Add(_gridCard);
-
-            _grid = new UIDataGridView { Dock = DockStyle.Fill };
-            Ui.StyleGrid(_grid);
-            Ui.AddColumns(_grid, new[]
-            {
-                new ColSpec { Header = "设备名称", Property = "Name", Weight = 160, Bold = true },
-                new ColSpec { Header = "类别", Property = "CategoryText", Weight = 96 },
-                new ColSpec { Header = "驱动类型", Property = "DriverType", Weight = 128 },
-                new ColSpec { Header = "通讯地址", Property = "Address", Weight = 118 },
-                new ColSpec { Header = "启用", Property = "EnabledText", Weight = 52 },
-                new ColSpec { Header = "状态", Property = "StateText", Weight = 80 },
-                new ColSpec { Header = "实时指标", Property = "MetricsText", Weight = 138 }
-            });
+            };
+            uIButton2.Click += delegate { ToggleSelected(); };
+            uIButton3.Click += delegate { TestSelected(); };
+            uIButton4.Click += delegate { LoadData(); };
+            uIButton5.Click += delegate { AddDevice(); };
+            uIButton6.Click += delegate { EditDevice(); };
+            uIButton7.Click += delegate { DeleteDevice(); };
             _grid.SelectionChanged += delegate { SyncSelection(); };
             _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { if (e.RowIndex >= 0) ToggleSelected(); };
-            _gridCard.Controls.Add(_grid);
-
-            _detail = new DeviceDetailPanel();
-            Controls.Add(_detail);
-
             _refreshTimer = new Timer { Interval = 1200 };
             _refreshTimer.Tick += delegate { RefreshStates(); };
-
             _detail.SetData(null, DeviceState.Offline, null);
-            _built = true;
         }
-
-        private bool _built;
 
         protected override void OnLayout(LayoutEventArgs e)
         {

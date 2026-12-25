@@ -101,6 +101,14 @@ namespace XXT.UI
             }
         }
 
+        /// <summary>为使用设计器布局的表格挂接列宽自适应事件（取代原 StyleGrid 中的事件挂接）。</summary>
+        public static void HookFitColumns(DataGridView grid)
+        {
+            if (grid == null) return;
+            grid.SizeChanged += delegate { FitColumns(grid); };
+            grid.DataBindingComplete += delegate { FitColumns(grid); };
+        }
+
         /// <summary>按列权重自适应分配列宽（避免系统 Fill 模式在绑定数据源后列宽异常）。</summary>
         public static void FitColumns(DataGridView grid)
         {

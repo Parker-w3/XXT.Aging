@@ -27,89 +27,34 @@ namespace XXT.UI.Pages
         public string Operator { get; set; }
     }
 
-    public class ReportPage : UserControl, IPageActivated
+    public partial class ReportPage : UserControl, IPageActivated
     {
         private readonly AppServices _services;
-        private Panel _toolbar;
-        private RoundedPanel _gridCard;
-        private UIDataGridView _grid;
-        private UIDatePicker _dtFrom;
-        private UIDatePicker _dtTo;
-        private UITextBox _txtSn;
-        private UIComboBox _cmbResult;
-        private UILabel _lblSummary;
         private IList<TestRecord> _records = new List<TestRecord>();
+        private bool _built;
 
-        public ReportPage(AppServices services)
+        public ReportPage()
         {
-            _services = services;
-            BackColor = Theme.Bg;
-            DoubleBuffered = true;
-            BuildUi();
+            InitializeComponent();
+            WireEvents();
         }
 
-        private void BuildUi()
+        public ReportPage(AppServices services) : this()
         {
-            _toolbar = new Panel { BackColor = Theme.Bg };
-            Controls.Add(_toolbar);
-
-            var lblFrom = Ui.Label("起始日期", 8.8f, Theme.Muted);
-            lblFrom.Location = new Point(0, 12);
-            _toolbar.Controls.Add(lblFrom);
-            _dtFrom = new UIDatePicker { Location = new Point(58, 2), Size = new Size(132, 36), DateFormat = "yyyy-MM-dd", Value = DateTime.Today, Font = Theme.Font(9.5f), StyleCustomMode = true, Radius = 8, FillColor = Color.White, RectColor = Theme.Border, ForeColor = Theme.Text };
-            _toolbar.Controls.Add(_dtFrom);
-
-            var lblTo = Ui.Label("结束日期", 8.8f, Theme.Muted);
-            lblTo.Location = new Point(204, 12);
-            _toolbar.Controls.Add(lblTo);
-            _dtTo = new UIDatePicker { Location = new Point(262, 2), Size = new Size(132, 36), DateFormat = "yyyy-MM-dd", Value = DateTime.Today, Font = Theme.Font(9.5f), StyleCustomMode = true, Radius = 8, FillColor = Color.White, RectColor = Theme.Border, ForeColor = Theme.Text };
-            _toolbar.Controls.Add(_dtTo);
-
-            _txtSn = Ui.TextBox(170, "条码 SN", 36);
-            _txtSn.Location = new Point(410, 2);
-            _txtSn.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) Query(); };
-            _toolbar.Controls.Add(_txtSn);
-
-            _cmbResult = Ui.Combo(110, new[] { "全部结果", "良品", "不良", "中止" }, 36);
-            _cmbResult.Location = new Point(590, 2);
-            _toolbar.Controls.Add(_cmbResult);
-
-            var btnQuery = Ui.Button("查询", Theme.Primary, 80, 36, delegate { Query(); });
-            btnQuery.Location = new Point(712, 2);
-            _toolbar.Controls.Add(btnQuery);
-
-            var btnExport = Ui.GhostButton("导出 CSV", Theme.Muted, 100, 36, delegate { Export(); });
-            btnExport.Location = new Point(802, 2);
-            _toolbar.Controls.Add(btnExport);
-
-            _lblSummary = Ui.Label("共 0 条记录", 8.8f, Theme.Muted);
-            _lblSummary.Location = new Point(2, 48);
-            _toolbar.Controls.Add(_lblSummary);
-
-            _gridCard = new RoundedPanel { Padding = new Padding(8, 6, 8, 8) };
-            Controls.Add(_gridCard);
-
-            _grid = new UIDataGridView { Dock = DockStyle.Fill };
-            Ui.StyleGrid(_grid);
-            Ui.AddColumns(_grid, new[]
-            {
-                new ColSpec { Header = "完成时间", Property = "EndTimeText", Weight = 150 },
-                new ColSpec { Header = "条码", Property = "Sn", Weight = 122, Bold = true },
-                new ColSpec { Header = "机种", Property = "Model", Weight = 76 },
-                new ColSpec { Header = "配方", Property = "RecipeName", Weight = 124 },
-                new ColSpec { Header = "通道", Property = "Channel", Weight = 46 },
-                new ColSpec { Header = "结果", Property = "ResultText", Weight = 52 },
-                new ColSpec { Header = "均温", Property = "AvgTempText", Weight = 58 },
-                new ColSpec { Header = "最高", Property = "MaxTempText", Weight = 58 },
-                new ColSpec { Header = "最低", Property = "MinTempText", Weight = 58 },
-                new ColSpec { Header = "时长", Property = "DurationText", Weight = 70 },
-                new ColSpec { Header = "操作员", Property = "Operator", Weight = 62 }
-            });
-            _gridCard.Controls.Add(_grid);
+            _services = services;
+            DoubleBuffered = true;
             _built = true;
         }
 
-        private bool _built;
+        private void WireEvents()
+        {
+            Ui.HookFitColumns(_grid);
+            _dtFrom.Value = DateTime.Today;
+            _dtTo.Value = DateTime.Today;
+            _txtSn.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) Query(); };
+            uIButton1.Click += delegate { Query(); };
+            uIButton2.Click += delegate { Export(); };
+        }
 
         protected override void OnLayout(LayoutEventArgs e)
         {

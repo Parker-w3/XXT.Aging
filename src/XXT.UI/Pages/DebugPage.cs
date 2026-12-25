@@ -12,133 +12,42 @@ using XXT.UI.Forms;
 
 namespace XXT.UI.Pages
 {
-    public class DebugPage : UserControl, IPageActivated
+    public partial class DebugPage : UserControl, IPageActivated
     {
         private readonly AppServices _services;
         private readonly User _user;
-        private RoundedPanel _leftCard;
-        private RoundedPanel _rightCard;
-        private UIComboBox _cmbDevice;
-        private UIComboBox _cmbCommand;
-        private UILabel _lblResult;
-        private UILabel _lblMetrics;
-        private TextBox _txtLog;
         private Timer _timer;
         private readonly List<long> _deviceIds = new List<long>();
         private readonly List<string> _logLines = new List<string>();
         private bool _subscribed;
+        private bool _built;
 
-        public DebugPage(AppServices services, User user)
+        public DebugPage()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public DebugPage(AppServices services, User user) : this()
         {
             _services = services;
             _user = user;
-            BackColor = Theme.Bg;
             DoubleBuffered = true;
-            BuildUi();
+            _built = true;
         }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            _leftCard = new RoundedPanel();
-            Controls.Add(_leftCard);
-
-            var lblTitle = Ui.Label("设备调试", 10.5f, Theme.Text, true);
-            lblTitle.Location = new Point(18, 14);
-            var lblSub = Ui.Label("选择设备并下发调试指令，验证驱动与通讯", 8.2f, Theme.Muted);
-            lblSub.Location = new Point(18, 38);
-            _leftCard.Controls.Add(lblTitle);
-            _leftCard.Controls.Add(lblSub);
-
-            var lblDevice = Ui.Label("调试设备", 9f, Theme.Text, true);
-            lblDevice.Location = new Point(18, 66);
-            _leftCard.Controls.Add(lblDevice);
-            _cmbDevice = Ui.Combo(390, new string[0], 36);
-            _cmbDevice.Location = new Point(18, 88);
             _cmbDevice.SelectedIndexChanged += delegate { RefreshMetrics(); };
-            _leftCard.Controls.Add(_cmbDevice);
-
-            var lblCommand = Ui.Label("调试指令", 9f, Theme.Text, true);
-            lblCommand.Location = new Point(18, 140);
-            _leftCard.Controls.Add(lblCommand);
-            _cmbCommand = Ui.Combo(220, new[]
-            {
-                "SetTemp:65", "SetTemp:45", "Stop", "SetVoltage:24", "SetVoltage:12", "SetCurrent:3", "On", "Off", "ResetAlarm", "ReadDI", "ReadDO"
-            }, 36);
-            _cmbCommand.DropDownStyle = Sunny.UI.UIDropDownStyle.DropDown;
-            _cmbCommand.Location = new Point(18, 162);
-            _leftCard.Controls.Add(_cmbCommand);
-
-            var btnSend = Ui.Button("发送", Theme.Primary, 76, 36, delegate { SendCommand(); });
-            btnSend.Location = new Point(246, 162);
-            _leftCard.Controls.Add(btnSend);
-
-            var btnOpen = Ui.GhostButton("打开设备", Theme.Primary, 76, 36, delegate { OpenDevice(); });
-            btnOpen.Location = new Point(330, 162);
-            _leftCard.Controls.Add(btnOpen);
-
-            var lblResultTitle = Ui.Label("执行结果", 9f, Theme.Text, true);
-            lblResultTitle.Location = new Point(18, 214);
-            _leftCard.Controls.Add(lblResultTitle);
-            _lblResult = new UILabel
-            {
-                AutoSize = false,
-                Location = new Point(18, 236),
-                Size = new Size(390, 42),
-                Font = Theme.Font(9f),
-                ForeColor = Theme.Muted,
-                Text = "等待指令…",
-                StyleCustomMode = true
-            };
-            _leftCard.Controls.Add(_lblResult);
-
-            var lblMetricsTitle = Ui.Label("实时指标", 9f, Theme.Text, true);
-            lblMetricsTitle.Location = new Point(18, 292);
-            _leftCard.Controls.Add(lblMetricsTitle);
-            _lblMetrics = new UILabel
-            {
-                AutoSize = false,
-                Location = new Point(18, 314),
-                Size = new Size(390, 150),
-                Font = Theme.Font(9f),
-                ForeColor = Theme.Muted,
-                Text = "—",
-                StyleCustomMode = true
-            };
-            _leftCard.Controls.Add(_lblMetrics);
-
-            var lblTip = Ui.Label("指令格式：命令:参数，例如 SetTemp:65、SetVoltage:24；不带参数的指令直接输入，如 Stop、ResetAlarm。", 8.2f, Theme.LightText);
-            lblTip.Location = new Point(18, 474);
-            _leftCard.Controls.Add(lblTip);
-
-            _rightCard = new RoundedPanel();
-            Controls.Add(_rightCard);
-            var lblLogTitle = Ui.Label("运行日志", 10.5f, Theme.Text, true);
-            lblLogTitle.Location = new Point(18, 14);
-            var lblLogSub = Ui.Label("实时输出系统与调试通讯日志", 8.2f, Theme.Muted);
-            lblLogSub.Location = new Point(18, 38);
-            _txtLog = new TextBox
-            {
-                Multiline = true,
-                ReadOnly = true,
-                BorderStyle = BorderStyle.None,
-                BackColor = Color.FromArgb(15, 27, 45),
-                ForeColor = Color.FromArgb(200, 220, 245),
-                Font = new Font("Consolas", 9f),
-                ScrollBars = ScrollBars.Vertical,
-                WordWrap = false
-            };
-            _rightCard.Controls.AddRange(new Control[] { lblLogTitle, lblLogSub, _txtLog });
-
+            uIButton1.Click += delegate { SendCommand(); };
+            uIButton2.Click += delegate { OpenDevice(); };
             _leftCard.Resize += delegate { LayoutLeftCard(); };
             _rightCard.Resize += delegate
             {
                 _txtLog.SetBounds(14, 62, Math.Max(50, _rightCard.Width - 28), Math.Max(50, _rightCard.Height - 76));
             };
-            _leftCard.Paint += delegate { };
-
             _timer = new Timer { Interval = 1200 };
             _timer.Tick += delegate { RefreshMetrics(); };
-            _built = true;
         }
 
         private void LoadLogHistory()
@@ -160,8 +69,6 @@ namespace XXT.UI.Pages
             _lblResult.Width = Math.Max(100, _leftCard.Width - 36);
             _lblMetrics.Width = Math.Max(100, _leftCard.Width - 36);
         }
-
-        private bool _built;
 
         protected override void OnLayout(LayoutEventArgs e)
         {

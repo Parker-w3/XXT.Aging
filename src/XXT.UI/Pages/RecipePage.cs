@@ -28,89 +28,44 @@ namespace XXT.UI.Pages
         public string UpdatedBy { get; set; }
     }
 
-    public class RecipePage : UserControl, IPageActivated
+    public partial class RecipePage : UserControl, IPageActivated
     {
         private readonly AppServices _services;
         private readonly User _user;
-        private Panel _toolbar;
-        private RoundedPanel _gridCard;
-        private Sunny.UI.UIDataGridView _grid;
-        private Sunny.UI.UITextBox _txtSearch;
-        private Sunny.UI.UILabel _lblCount;
         private BindingList<RecipeRow> _rows;
+        private bool _built;
 
-        public RecipePage(AppServices services, User user)
+        public RecipePage()
+        {
+            InitializeComponent();
+            WireEvents();
+        }
+
+        public RecipePage(AppServices services, User user) : this()
         {
             _services = services;
             _user = user;
-            BackColor = Theme.Bg;
             DoubleBuffered = true;
-            BuildUi();
+            _built = true;
         }
 
-        private void BuildUi()
+        private void WireEvents()
         {
-            _toolbar = new Panel { BackColor = Theme.Bg };
-            Controls.Add(_toolbar);
-
-            _txtSearch = Ui.TextBox(230, "搜索配方名称 / 机种", 36);
-            _txtSearch.Location = new Point(0, 2);
+            Ui.HookFitColumns(_grid);
             _txtSearch.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Enter) LoadData();
             };
-            _toolbar.Controls.Add(_txtSearch);
-
-            var btnSearch = Ui.GhostButton("查询", Theme.Primary, 76, 36, delegate { LoadData(); });
-            btnSearch.Location = new Point(238, 2);
-            _toolbar.Controls.Add(btnSearch);
-
-            var btnAdd = Ui.Button("新增配方", Theme.Primary, 98, 36, delegate { AddRecipe(); });
-            btnAdd.Location = new Point(330, 2);
-            _toolbar.Controls.Add(btnAdd);
-
-            var btnEdit = Ui.GhostButton("编辑", Theme.Primary, 82, 36, delegate { EditRecipe(); });
-            btnEdit.Location = new Point(436, 2);
-            _toolbar.Controls.Add(btnEdit);
-
-            var btnDelete = Ui.GhostButton("删除", Theme.Danger, 82, 36, delegate { DeleteRecipe(); });
-            btnDelete.Location = new Point(526, 2);
-            _toolbar.Controls.Add(btnDelete);
-
-            var btnExport = Ui.GhostButton("导出 CSV", Theme.Muted, 96, 36, delegate { ExportCsv(); });
-            btnExport.Location = new Point(616, 2);
-            _toolbar.Controls.Add(btnExport);
-
-            _lblCount = new Sunny.UI.UILabel { AutoSize = false, Font = Theme.Font(8.8f), ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleRight, StyleCustomMode = true };
-            _toolbar.Controls.Add(_lblCount);
-
-            _gridCard = new RoundedPanel { Padding = new Padding(8, 6, 8, 8) };
-            Controls.Add(_gridCard);
-
-            _grid = new Sunny.UI.UIDataGridView { Dock = DockStyle.Fill };
-            Ui.StyleGrid(_grid);
-            Ui.AddColumns(_grid, new[]
-            {
-                new ColSpec { Header = "配方名称", Property = "Name", Weight = 170, Bold = true },
-                new ColSpec { Header = "适用机种", Property = "Model", Weight = 85 },
-                new ColSpec { Header = "版本", Property = "Version", Weight = 55 },
-                new ColSpec { Header = "目标温度", Property = "TargetTempText", Weight = 80 },
-                new ColSpec { Header = "公差", Property = "ToleranceText", Weight = 55 },
-                new ColSpec { Header = "总时长", Property = "TotalMinutesText", Weight = 85 },
-                new ColSpec { Header = "步骤", Property = "StepCountText", Weight = 50 },
-                new ColSpec { Header = "状态", Property = "EnabledText", Weight = 55 },
-                new ColSpec { Header = "更新时间", Property = "UpdatedAtText", Weight = 160 },
-                new ColSpec { Header = "更新人", Property = "UpdatedBy", Weight = 70 }
-            });
+            uIButton1.Click += delegate { LoadData(); };
+            uIButton2.Click += delegate { AddRecipe(); };
+            uIButton3.Click += delegate { EditRecipe(); };
+            uIButton4.Click += delegate { DeleteRecipe(); };
+            uIButton5.Click += delegate { ExportCsv(); };
             _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e)
             {
                 if (e.RowIndex >= 0) EditRecipe();
             };
-            _gridCard.Controls.Add(_grid);
-            _built = true;
         }
-
-        private bool _built;
 
         protected override void OnLayout(LayoutEventArgs e)
         {
