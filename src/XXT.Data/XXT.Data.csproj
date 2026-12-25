@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>XXT.Data</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Data.SQLite.Core" Version="1.0.118" />
+    <ProjectReference Include="..\XXT.Domain\XXT.Domain.csproj" />
+    <ProjectReference Include="..\XXT.Infrastructure\XXT.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

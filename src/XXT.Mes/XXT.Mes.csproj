@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>XXT.Mes</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\XXT.Domain\XXT.Domain.csproj" />
+    <ProjectReference Include="..\XXT.Infrastructure\XXT.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

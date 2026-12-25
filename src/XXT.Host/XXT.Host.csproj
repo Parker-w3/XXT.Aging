@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>XXT.Host</RootNamespace>
+    <AssemblyName>XXT.Aging</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\XXT.Application\XXT.Application.csproj" />
+    <ProjectReference Include="..\XXT.Data\XXT.Data.csproj" />
+    <ProjectReference Include="..\XXT.UI\XXT.UI.csproj" />
+  </ItemGroup>
+</Project>

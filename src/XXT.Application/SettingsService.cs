@@ -1,0 +1,102 @@
+using System;
+using System.Globalization;
+using XXT.Domain;
+using XXT.Mes;
+
+namespace XXT.Application
+{
+    /// <summary>系统参数读写（键值型存储，默认值集中在此，方便后期扩展）。</summary>
+    public class SettingsService
+    {
+        private readonly ISettingsRepository _repo;
+
+        public SettingsService(ISettingsRepository repo)
+        {
+            _repo = repo;
+        }
+
+        public string Get(string key, string defaultValue = null)
+        {
+            return _repo.Get(key, defaultValue);
+        }
+
+        public void Set(string key, string value)
+        {
+            _repo.Set(key, value ?? string.Empty);
+        }
+
+        public bool GetBool(string key, bool defaultValue)
+        {
+            var text = _repo.Get(key, null);
+            bool value;
+            return bool.TryParse(text, out value) ? value : defaultValue;
+        }
+
+        public int GetInt(string key, int defaultValue)
+        {
+            var text = _repo.Get(key, null);
+            int value;
+            return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) ? value : defaultValue;
+        }
+
+        /// <summary>库位数（老化柜/料架数），1 ~ 8。</summary>
+        public int CabinetCount { get { return Clamp(GetInt("CabinetCount", 2), 1, 8); } }
+        /// <summary>每个库位的产品行数，1 ~ 8。</summary>
+        public int SlotRows { get { return Clamp(GetInt("SlotRows", 2), 1, 8); } }
+        /// <summary>每个库位的产品列数，1 ~ 8。</summary>
+        public int SlotCols { get { return Clamp(GetInt("SlotCols", 2), 1, 8); } }
+        /// <summary>总通道数 = 库位数 × 行数 × 列数（上限 64）。</summary>
+        public int ChannelCount
+        {
+            get
+            {
+                var per = SlotRows * SlotCols;
+                var total = CabinetCount * per;
+                return total < 1 ? 1 : (total > 64 ? 64 : total);
+            }
+        }
+
+        private static int Clamp(int value, int min, int max)
+        {
+            return value < min ? min : (value > max ? max : value);
+        }
+
+        public static string CabinetLetter(int cabinetIndex)
+        {
+            var index = cabinetIndex < 0 ? 0 : (cabinetIndex > 25 ? 25 : cabinetIndex);
+            return ((char)('A' + index)).ToString();
+        }
+
+        public string SystemName { get { return Get("SystemName", "XXT 老化测试系统"); } }
+        public string StationName { get { return Get("StationName", "A 线老化测试站"); } }
+        public bool Simulation { get { return GetBool("Simulation", true); } }
+        public bool AutoDemo { get { return GetBool("AutoDemo", true); } }
+        public int RefreshIntervalMs { get { return Math.Max(200, GetInt("RefreshIntervalMs", 1000)); } }
+        public int DataRetentionDays { get { return Math.Max(1, GetInt("DataRetentionDays", 180)); } }
+        public MesMode MesMode
+        {
+            get
+            {
+                MesMode mode;
+                return MesClientFactory.TryParseMode(Get("MesMode", "Simulated"), out mode) ? mode : MesMode.Disabled;
+            }
+        }
+
+        /// <summary>构造 MES 调用上下文，供各协议客户端使用。</summary>
+        public MesContext BuildMesContext(string userName = null)
+        {
+            var ctx = new MesContext
+            {
+                BaseUrl = Get("MesBaseUrl", string.Empty),
+                AppId = Get("MesAppId", string.Empty),
+                AppSecret = Get("MesAppSecret", string.Empty),
+                UserName = userName ?? Get("MesUser", "xxt"),
+                Password = Get("MesPassword", string.Empty),
+                Factory = Get("MesFactory", "F01"),
+                Station = Get("MesStation", "AGING-01")
+            };
+            ctx.Parameters["SnCheckPath"] = Get("MesSnCheckPath", "/api/aging/checkSn");
+            return ctx;
+        }
+    }
+}

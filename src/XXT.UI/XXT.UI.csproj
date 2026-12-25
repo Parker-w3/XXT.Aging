@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>XXT.UI</RootNamespace>
+    <AssemblyName>XXT.UI</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SunnyUI">
+      <HintPath>..\..\lib\SunnyUI.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="SunnyUI.Common">
+      <HintPath>..\..\lib\SunnyUI.Common.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\XXT.Domain\XXT.Domain.csproj" />
+    <ProjectReference Include="..\XXT.Infrastructure\XXT.Infrastructure.csproj" />
+    <ProjectReference Include="..\XXT.Application\XXT.Application.csproj" />
+    <ProjectReference Include="..\XXT.Device\XXT.Device.csproj" />
+    <ProjectReference Include="..\XXT.Mes\XXT.Mes.csproj" />
+  </ItemGroup>
+</Project>

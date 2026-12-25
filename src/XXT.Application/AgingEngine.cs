@@ -1,0 +1,1364 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using XXT.Device;
+using XXT.Domain;
+using XXT.Infrastructure;
+using XXT.Mes;
+
+namespace XXT.Application
+{
+    /// <summary>
+    /// 老化流程引擎：按配方步骤驱动设备（温箱/电源/电子负载），采集温度、判定结果并落库，
+    /// 同时对接 MES 完成条码校验与结果上传。仿真模式下使用虚拟温度模型做时间压缩演示；
+    /// 现场模式下读取真实设备指标并下发设定值。
+    /// </summary>
+    public class AgingEngine : IDisposable
+    {
+        /// <summary>演示模式时间压缩倍数：演示时 120 虚拟秒折算 1 个采集周期，以便快速看到完整流程。</summary>
+        public const int DemoTimeScale = 120;
+        /// <summary>每个通道保留的温度采样点数上限（卡片取最近 40 点，详情弹窗用全量）。</summary>
+        private const int MaxHistoryPoints = 360;
+
+        private readonly object _tickLock = new object();
+        private readonly AlarmService _alarms;
+        private readonly ITestRecordRepository _records;
+        private readonly IRecipeRepository _recipeRepo;
+        private readonly SettingsService _settings;
+        private readonly DeviceManager _devices;
+        private readonly MesService _mes;
+        private readonly Random _rnd = new Random();
+        private readonly List<TrendPoint> _trend = new List<TrendPoint>();
+        private readonly List<string> _logs = new List<string>();
+        private readonly object _logsLock = new object();
+
+        private ChannelRuntime[] _channels;
+        private Timer _timer;
+        private bool _started;
+        private int _tickIndex;
+        private int _snSeq;
+        private int _totalToday;
+        private int _passToday;
+        private int _failToday;
+        private double _avgTemp = 25.0;
+        private List<Recipe> _recipeCache = new List<Recipe>();
+
+        private int _cabinetCount;
+        private int _slotRows;
+        private int _slotCols;
+        private int _slotsPerCabinet;
+        // 每个库位的输出设定缓存（避免重复下发）
+        private double[] _cabTemp;
+        private double[] _cabVolt;
+        private double[] _cabCurr;
+        private bool[] _cabLoad;
+        private bool[] _cabActive;
+
+        public AgingEngine(ITestRecordRepository records, IRecipeRepository recipeRepo, AlarmService alarms, DeviceManager devices, SettingsService settings, MesService mes)
+        {
+            _records = records;
+            _recipeRepo = recipeRepo;
+            _alarms = alarms;
+            _devices = devices;
+            _settings = settings;
+            _mes = mes;
+
+            BuildChannels();
+
+            Logger.LogWritten += OnLogWritten;
+            RefreshRecipeCache();
+            RefreshCounts();
+        }
+
+        public event EventHandler<EngineSnapshot> SnapshotUpdated;
+
+        /// <summary>最近一次手动启动失败的原因（界面提示用）。</summary>
+        public string LastStartError { get; private set; }
+
+        public int ChannelCount { get { var ch = _channels; return ch == null ? 0 : ch.Length; } }
+        public int CabinetCount { get { return _cabinetCount; } }
+        public int SlotRows { get { return _slotRows; } }
+        public int SlotCols { get { return _slotCols; } }
+        public int SlotsPerCabinet { get { return _slotsPerCabinet; } }
+        public bool Simulation { get { return _settings.Simulation; } }
+
+        // ---------------- 布局与生命周期 ----------------
+
+        /// <summary>按设置重建通道布局（库位数 × 每库位行数 × 列数）。布局变化会重置全部通道。</summary>
+        public void ReloadLayout()
+        {
+            lock (_tickLock)
+            {
+                BuildChannels();
+            }
+            Logger.Info("通道布局已更新：" + _cabinetCount + " 库位 × " + _slotRows + " 行 × " + _slotCols + " 列 = " + ChannelCount + " 个通道。");
+        }
+
+        private void BuildChannels()
+        {
+            var cabinets = _settings.CabinetCount;
+            var rows = _settings.SlotRows;
+            var cols = _settings.SlotCols;
+            var perCabinet = rows * cols;
+            var total = _settings.ChannelCount;
+            _cabinetCount = cabinets;
+            _slotRows = rows;
+            _slotCols = cols;
+            _slotsPerCabinet = perCabinet;
+
+            _cabTemp = new double[cabinets];
+            _cabVolt = new double[cabinets];
+            _cabCurr = new double[cabinets];
+            _cabLoad = new bool[cabinets];
+            _cabActive = new bool[cabinets];
+            for (var i = 0; i < cabinets; i++)
+            {
+                _cabTemp[i] = 25.0;
+                _cabVolt[i] = -1;
+                _cabCurr[i] = -1;
+            }
+
+            var channels = new ChannelRuntime[total];
+            for (var i = 0; i < total; i++)
+            {
+                var cabinetIndex = i / perCabinet;
+                var slot = i % perCabinet;
+                var letter = SettingsService.CabinetLetter(cabinetIndex);
+                channels[i] = new ChannelRuntime
+                {
+                    Index = i,
+                    Name = letter + (slot + 1),
+                    Cabinet = "库位 " + letter,
+                    CabinetIndex = cabinetIndex,
+                    Row = slot / cols,
+                    Col = slot % cols,
+                    State = ChannelState.Idle,
+                    CurrentTemp = 25.0,
+                    TargetTemp = 25.0,
+                    Message = "待机",
+                    NextActionTick = 2 + _rnd.Next(6)
+                };
+            }
+            _channels = channels;
+        }
+
+        public void Start()
+        {
+            lock (_tickLock)
+            {
+                if (_started) return;
+                _started = true;
+                _timer = new Timer(OnTimer, null, 800, _settings.RefreshIntervalMs);
+            }
+            Logger.Info("老化流程引擎已启动（刷新周期 " + _settings.RefreshIntervalMs + " ms，" + (_settings.Simulation ? "仿真模式" : "现场模式") + "）。");
+        }
+
+        public void Stop()
+        {
+            lock (_tickLock)
+            {
+                _started = false;
+                if (_timer != null)
+                {
+                    _timer.Dispose();
+                    _timer = null;
+                }
+            }
+        }
+
+        private void OnTimer(object state)
+        {
+            TickOnce();
+        }
+
+        /// <summary>单步推进（供定时器与离线快照/自检工具共用）。</summary>
+        public void TickOnce()
+        {
+            EngineSnapshot snapshot;
+            lock (_tickLock)
+            {
+                _tickIndex++;
+                if (_tickIndex == 1 || _tickIndex % 30 == 0) RefreshRecipeCache();
+                try { _devices.PollAll(); }
+                catch (Exception ex) { Logger.Warn("设备轮询异常: " + ex.Message); }
+
+                var now = DateTime.Now;
+                foreach (var channel in _channels)
+                {
+                    StepChannel(channel, now);
+                }
+                SyncCabinetOutputs();
+                UpdateTrend(now);
+                if (_tickIndex % 5 == 0) RefreshCounts();
+                snapshot = BuildSnapshot(now);
+            }
+
+            var handler = SnapshotUpdated;
+            if (handler != null)
+            {
+                try { handler(this, snapshot); } catch { }
+            }
+        }
+
+        // ---------------- 通道状态机 ----------------
+
+        private void StepChannel(ChannelRuntime c, DateTime now)
+        {
+            switch (c.State)
+            {
+                case ChannelState.Idle:
+                    c.NextActionTick--;
+                    if (_settings.AutoDemo && _settings.Simulation && c.NextActionTick <= 0)
+                    {
+                        TryAutoStart(c);
+                    }
+                    break;
+
+                case ChannelState.Ready:
+                    c.NextActionTick--;
+                    if (_settings.AutoDemo && _settings.Simulation && c.NextActionTick <= 0)
+                    {
+                        TryAutoStart(c);
+                    }
+                    break;
+
+                case ChannelState.Running:
+                    StepRunning(c, now);
+                    break;
+
+                case ChannelState.Pass:
+                case ChannelState.Fail:
+                case ChannelState.Fault:
+                    c.NextActionTick--;
+                    if (_settings.AutoDemo && _settings.Simulation && c.NextActionTick <= 0)
+                    {
+                        ResetInternal(c, c.State == ChannelState.Fault ? "故障恢复，重新待机" : "测试完成，等待下一轮");
+                    }
+                    break;
+            }
+        }
+
+        private void TryAutoStart(ChannelRuntime c)
+        {
+            if (_recipeCache.Count == 0)
+            {
+                c.NextActionTick = 20;
+                return;
+            }
+            // 让通道陆续启动，避免同一秒全部占满
+            if (_rnd.NextDouble() > 0.22 && c.NextActionTick > -10)
+            {
+                c.NextActionTick = 1;
+                return;
+            }
+            if (!_settings.Simulation && !HasDevice(DeviceCategory.TemperatureChamber, c.CabinetIndex))
+            {
+                c.NextActionTick = 20;
+                return;
+            }
+            var recipe = _recipeCache[_rnd.Next(_recipeCache.Count)];
+            var sn = c.State == ChannelState.Ready && !string.IsNullOrEmpty(c.Sn) ? c.Sn : GenerateSn(c);
+            string workOrder, error;
+            if (!MesPrecheck(sn, "自动", out workOrder, out error))
+            {
+                Logger.Warn("通道 " + c.Name + " 自动启动被拦截: " + error);
+                c.NextActionTick = 20;
+                return;
+            }
+            StartInternal(c, sn, recipe, "自动开始老化", "自动", workOrder);
+        }
+
+        private void StepRunning(ChannelRuntime c, DateTime now)
+        {
+            if (c.ElapsedSeconds >= c.DurationSeconds)
+            {
+                Finish(c, now);
+                return;
+            }
+
+            // 步骤定位（到边界时切换并记录日志）
+            var step = CurrentStep(c);
+            if (step != null && step.Index != c.StepIndex)
+            {
+                c.StepIndex = step.Index;
+                c.StepName = step.Name;
+                Logger.Info("通道 " + c.Name + " 进入步骤 " + (step.Index + 1) + "/" + c.Steps.Count + " " + step.Name +
+                            "（设定 " + step.SetTemperature.ToString("0.0") + "℃ / " + step.SetVoltage.ToString("0.0") + "V / " + step.SetCurrent.ToString("0.0") + "A）");
+            }
+            c.ElapsedSeconds++;
+
+            if (_settings.Simulation)
+            {
+                // 虚拟温度模型：向当前步骤设定温度逼近 + 轻微噪声
+                var target = step == null ? c.TargetTemp : step.SetTemperature;
+                var diff = target - c.CurrentTemp;
+                c.CurrentTemp += Math.Sign(diff) * Math.Min(Math.Abs(diff), 5.0);
+                c.CurrentTemp += (_rnd.NextDouble() - 0.5) * 0.3;
+
+                // 偶发超温尖峰：用于演示判定为不良的场景
+                if (_settings.GetBool("DemoFaultInjection", true) && _rnd.NextDouble() < 0.0008 && c.ElapsedSeconds > 5)
+                {
+                    c.CurrentTemp = target + c.Tolerance + 0.8 + _rnd.NextDouble();
+                    c.Message = "温度超出上限";
+                }
+            }
+            else
+            {
+                double measured;
+                string readError;
+                if (!TryReadChamberTemp(c, out measured, out readError))
+                {
+                    FaultInternal(c, "温度采集失败: " + readError, AlarmLevel.Error);
+                    return;
+                }
+                c.CurrentTemp = measured;
+            }
+
+            c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
+            c.History.Add(c.CurrentTemp);
+            c.HistoryTimes.Add(now);
+            while (c.History.Count > MaxHistoryPoints)
+            {
+                c.History.RemoveAt(0);
+                if (c.HistoryTimes.Count > 0) c.HistoryTimes.RemoveAt(0);
+            }
+            c.SumTemp += c.CurrentTemp;
+            c.SampleCount++;
+            if (c.CurrentTemp > c.MaxTemp) c.MaxTemp = c.CurrentTemp;
+            if (c.CurrentTemp < c.MinTemp) c.MinTemp = c.CurrentTemp;
+            c.Progress = Math.Min(99.9, c.ElapsedSeconds * 100.0 / c.DurationSeconds);
+
+            // 硬超温保护：超过工艺上限 + 5℃ 立即停止并报警
+            var hardLimit = StepMaxSetTemp(c) + c.Tolerance + 5.0;
+            if (c.CurrentTemp > hardLimit)
+            {
+                c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
+                FaultInternal(c, "超温保护动作: 实测 " + c.CurrentTemp.ToString("0.0") + "℃ 超过上限 " + hardLimit.ToString("0.0") + "℃", AlarmLevel.Error);
+                return;
+            }
+
+            if (c.Message != "温度超出上限")
+            {
+                c.Message = (step == null ? "老化" : step.Name) + "中";
+            }
+        }
+
+        private void Finish(ChannelRuntime c, DateTime now)
+        {
+            var avg = c.SampleCount > 0 ? c.SumTemp / c.SampleCount : c.CurrentTemp;
+            var maxTemp = c.MaxTemp == double.MinValue ? c.CurrentTemp : c.MaxTemp;
+            var minTemp = c.MinTemp == double.MaxValue ? c.CurrentTemp : c.MinTemp;
+            var limit = StepMaxSetTemp(c) + c.Tolerance;
+            var pass = maxTemp <= limit + 0.01 && !c.TempExceeded && maxTemp < limit + 5.0;
+
+            c.State = pass ? ChannelState.Pass : ChannelState.Fail;
+            c.EndTime = now;
+            c.Progress = 100;
+            c.ElapsedSeconds = c.DurationSeconds;
+            c.StepIndex = Math.Max(0, c.Steps.Count - 1);
+            c.StepName = c.Steps.Count > 0 ? c.Steps[c.Steps.Count - 1].Name : c.StepName;
+            c.NextActionTick = 8;
+            c.Message = pass ? "老化完成，判定良品" : "老化完成，判定不良";
+
+            var minutes = (int)Math.Max(1, Math.Round(c.VirtualTotalSeconds / 60.0));
+            var record = new TestRecord
+            {
+                Sn = c.Sn,
+                Model = c.Model,
+                RecipeName = c.RecipeName,
+                Channel = c.Name,
+                StartTime = c.StartTime,
+                EndTime = now,
+                Result = pass ? TestResult.Pass : TestResult.Fail,
+                MaxTemp = Math.Round(maxTemp, 1),
+                MinTemp = Math.Round(minTemp, 1),
+                AvgTemp = Math.Round(avg, 1),
+                DurationMinutes = minutes,
+                Operator = c.Operator ?? "自动",
+                Remark = "共 " + c.Steps.Count + " 步" + (_settings.Simulation ? " · 仿真压缩 ×" + DemoTimeScale : string.Empty)
+            };
+
+            // MES 结果上传（按配置）
+            string mesStatus = TryMesUpload(c, record);
+            if (!string.IsNullOrEmpty(mesStatus)) record.Remark += " · " + mesStatus;
+
+            try
+            {
+                _records.Add(record);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("测试记录写库失败: " + ex.Message);
+            }
+
+            RefreshCounts();
+            if (pass) Logger.Info("通道 " + c.Name + " 完成: " + c.Sn + " 判定良品，平均温度 " + avg.ToString("0.0") + "℃，记录已保存。");
+            else Logger.Warn("通道 " + c.Name + " 完成: " + c.Sn + " 判定不良，最高温度 " + maxTemp.ToString("0.0") + "℃。");
+        }
+
+        private void FaultInternal(ChannelRuntime c, string message, AlarmLevel level)
+        {
+            c.State = ChannelState.Fault;
+            c.Message = message;
+            c.NextActionTick = 25;
+            Logger.Warn("通道 " + c.Name + "（" + c.Sn + "）故障: " + message);
+            try
+            {
+                _alarms.Raise(level, "通道 " + c.Name, "通道 " + c.Name + "（" + c.Sn + "）" + message);
+            }
+            catch { }
+        }
+
+        private StepRuntime CurrentStep(ChannelRuntime c)
+        {
+            if (c.Steps == null || c.Steps.Count == 0) return null;
+            for (var i = 0; i < c.Steps.Count; i++)
+            {
+                if (c.ElapsedSeconds < c.Steps[i].EndAt) return c.Steps[i];
+            }
+            return c.Steps[c.Steps.Count - 1];
+        }
+
+        private static double StepMaxSetTemp(ChannelRuntime c)
+        {
+            if (c.Steps == null || c.Steps.Count == 0) return Math.Max(c.TargetTemp, c.TargetTemp > 0 ? c.TargetTemp : 25);
+            var max = double.MinValue;
+            foreach (var s in c.Steps) if (s.SetTemperature > max) max = s.SetTemperature;
+            if (c.Recipe != null && c.Recipe.TargetTemp > max) max = c.Recipe.TargetTemp;
+            return max;
+        }
+
+        private void StartInternal(ChannelRuntime c, string sn, Recipe recipe, string message, string operatorName, string workOrder)
+        {
+            var clone = recipe.Clone();
+            var factor = _settings.Simulation ? DemoTimeScale : 1;
+            var steps = new List<StepRuntime>();
+            var virtualTotal = 0;
+
+            if (clone.Steps != null && clone.Steps.Count > 0)
+            {
+                var cursor = 0;
+                foreach (var s in clone.Steps)
+                {
+                    var duration = Math.Max(1, s.DurationSeconds);
+                    virtualTotal += duration;
+                    var compressed = Math.Max(1, (int)Math.Round(duration / (double)factor));
+                    steps.Add(new StepRuntime
+                    {
+                        Index = steps.Count,
+                        Name = string.IsNullOrEmpty(s.Name) ? "步骤 " + (steps.Count + 1) : s.Name,
+                        StartAt = cursor,
+                        EndAt = cursor + compressed,
+                        DurationSeconds = compressed,
+                        SourceDurationSeconds = duration,
+                        SetTemperature = s.SetTemperature > 0 ? s.SetTemperature : clone.TargetTemp,
+                        SetVoltage = s.SetVoltage,
+                        SetCurrent = s.SetCurrent,
+                        LoadOn = s.LoadOn
+                    });
+                    cursor += compressed;
+                }
+            }
+            else
+            {
+                var duration = Math.Max(30, clone.TotalMinutes * 60);
+                virtualTotal = duration;
+                var compressed = Math.Max(10, (int)Math.Round(duration / (double)factor));
+                steps.Add(new StepRuntime
+                {
+                    Index = 0,
+                    Name = "恒温老化",
+                    StartAt = 0,
+                    EndAt = compressed,
+                    DurationSeconds = compressed,
+                    SourceDurationSeconds = duration,
+                    SetTemperature = clone.TargetTemp,
+                    SetVoltage = 24,
+                    SetCurrent = 2,
+                    LoadOn = true
+                });
+            }
+
+            c.Sn = sn;
+            c.Recipe = clone;
+            c.RecipeName = clone.Name;
+            c.Model = clone.Model;
+            c.TargetTemp = clone.TargetTemp;
+            c.Tolerance = clone.Tolerance;
+            c.Steps = steps;
+            c.StepIndex = 0;
+            c.StepName = steps[0].Name;
+            c.VirtualTotalSeconds = virtualTotal;
+            c.DurationSeconds = steps[steps.Count - 1].EndAt;
+            c.StartTime = DateTime.Now;
+            c.EndTime = null;
+            c.ElapsedSeconds = 0;
+            c.Progress = 0;
+            c.SumTemp = 0;
+            c.SampleCount = 0;
+            c.MaxTemp = double.MinValue;
+            c.MinTemp = double.MaxValue;
+            c.TempExceeded = false;
+            c.WorkOrder = workOrder ?? string.Empty;
+            c.State = ChannelState.Running;
+            c.Operator = operatorName ?? "自动";
+            c.Message = message ?? "开始老化";
+            c.History.Clear();
+            c.HistoryTimes.Clear();
+            c.History.Add(c.CurrentTemp);
+            c.HistoryTimes.Add(c.StartTime);
+
+            Logger.Info("通道 " + c.Name + " 开始老化: " + sn + " / " + recipe.Name + "（" + steps.Count + " 步，目标 " + c.TargetTemp.ToString("0.0") + "℃" +
+                        (_settings.Simulation ? "，仿真时间压缩 ×" + DemoTimeScale : string.Empty) + "）");
+        }
+
+        private void ResetInternal(ChannelRuntime c, string message)
+        {
+            c.State = ChannelState.Idle;
+            c.Sn = string.Empty;
+            c.Recipe = null;
+            c.RecipeName = string.Empty;
+            c.Model = string.Empty;
+            c.Steps = null;
+            c.StepIndex = 0;
+            c.StepName = string.Empty;
+            c.WorkOrder = string.Empty;
+            c.Progress = 0;
+            c.ElapsedSeconds = 0;
+            c.DurationSeconds = 0;
+            c.VirtualTotalSeconds = 0;
+            c.SumTemp = 0;
+            c.SampleCount = 0;
+            c.MaxTemp = double.MinValue;
+            c.MinTemp = double.MaxValue;
+            c.TargetTemp = 25;
+            c.Tolerance = 3;
+            c.TempExceeded = false;
+            c.CurrentTemp = 25.0;
+            c.Operator = string.Empty;
+            c.EndTime = null;
+            c.History.Clear();
+            c.HistoryTimes.Clear();
+            c.Message = message ?? "待机";
+            c.NextActionTick = 2 + _rnd.Next(8);
+        }
+
+        // ---------------- 设备输出同步 ----------------
+
+        /// <summary>把运行中通道当前步骤的设定值按库位合并后下发到温箱/电源/电子负载。</summary>
+        private void SyncCabinetOutputs()
+        {
+            if (_channels == null) return;
+            var cabinets = _cabinetCount;
+            var desiredTemp = new double[cabinets];
+            var desiredVolt = new double[cabinets];
+            var desiredCurr = new double[cabinets];
+            var desiredLoad = new bool[cabinets];
+            var active = new bool[cabinets];
+
+            foreach (var c in _channels)
+            {
+                if (c.State != ChannelState.Running) continue;
+                var step = CurrentStep(c);
+                if (step == null) continue;
+                var cab = c.CabinetIndex;
+                if (!active[cab])
+                {
+                    active[cab] = true;
+                    desiredTemp[cab] = step.SetTemperature;
+                    desiredVolt[cab] = step.SetVoltage;
+                    desiredCurr[cab] = step.SetCurrent;
+                    desiredLoad[cab] = step.LoadOn;
+                }
+                else
+                {
+                    if (step.SetTemperature > desiredTemp[cab]) desiredTemp[cab] = step.SetTemperature;
+                    if (step.SetVoltage > desiredVolt[cab]) desiredVolt[cab] = step.SetVoltage;
+                    if (step.SetCurrent > desiredCurr[cab]) desiredCurr[cab] = step.SetCurrent;
+                    desiredLoad[cab] = desiredLoad[cab] || step.LoadOn;
+                }
+            }
+
+            for (var cab = 0; cab < cabinets; cab++)
+            {
+                var letter = SettingsService.CabinetLetter(cab);
+                if (active[cab])
+                {
+                    if (!_cabActive[cab])
+                    {
+                        Logger.Info("库位 " + letter + " 输出使能: 温箱 " + desiredTemp[cab].ToString("0.0") + "℃ / " + desiredVolt[cab].ToString("0.0") + "V / " +
+                                    desiredCurr[cab].ToString("0.0") + "A / 负载" + (desiredLoad[cab] ? "开" : "关"));
+                    }
+                    if (Math.Abs(desiredTemp[cab] - _cabTemp[cab]) > 0.05)
+                    {
+                        _cabTemp[cab] = desiredTemp[cab];
+                        Send(cab, DeviceCategory.TemperatureChamber, "SETTEMP", desiredTemp[cab].ToString("0.0", CultureInfo.InvariantCulture), "目标温度");
+                    }
+                    if (Math.Abs(desiredVolt[cab] - _cabVolt[cab]) > 0.001)
+                    {
+                        _cabVolt[cab] = desiredVolt[cab];
+                        Send(cab, DeviceCategory.DcPower, "SETVOLTAGE", desiredVolt[cab].ToString("0.00", CultureInfo.InvariantCulture), "电压");
+                    }
+                    if (Math.Abs(desiredCurr[cab] - _cabCurr[cab]) > 0.001)
+                    {
+                        _cabCurr[cab] = desiredCurr[cab];
+                        Send(cab, DeviceCategory.DcPower, "SETCURRENT", desiredCurr[cab].ToString("0.00", CultureInfo.InvariantCulture), "电流");
+                    }
+                    if (desiredLoad[cab] != _cabLoad[cab])
+                    {
+                        _cabLoad[cab] = desiredLoad[cab];
+                        Send(cab, DeviceCategory.ElectronicLoad, desiredLoad[cab] ? "ON" : "OFF", null, "电子负载");
+                    }
+                    _cabActive[cab] = true;
+                }
+                else if (_cabActive[cab])
+                {
+                    _cabActive[cab] = false;
+                    _cabTemp[cab] = 25.0;
+                    _cabVolt[cab] = 0;
+                    _cabCurr[cab] = 0;
+                    _cabLoad[cab] = false;
+                    Send(cab, DeviceCategory.TemperatureChamber, "STOP", null, "温箱停止");
+                    Send(cab, DeviceCategory.DcPower, "SETVOLTAGE", "0", "电压归零");
+                    Send(cab, DeviceCategory.DcPower, "SETCURRENT", "0", "电流归零");
+                    Send(cab, DeviceCategory.ElectronicLoad, "OFF", null, "电子负载关闭");
+                    Logger.Info("库位 " + letter + " 无运行通道，已撤销输出（温箱回常温、电源归零、负载关闭）。");
+                }
+            }
+        }
+
+        private IDevice PickDevice(DeviceCategory category, int cabinetIndex)
+        {
+            var list = _devices.DevicesOf(category);
+            if (list.Count == 0) return null;
+            return list[cabinetIndex % list.Count];
+        }
+
+        private bool HasDevice(DeviceCategory category, int cabinetIndex)
+        {
+            var device = PickDevice(category, cabinetIndex);
+            return device != null && device.State != DeviceState.Fault;
+        }
+
+        private void Send(int cabinetIndex, DeviceCategory category, string command, string args, string what)
+        {
+            var device = PickDevice(category, cabinetIndex);
+            if (device == null)
+            {
+                if (!_settings.Simulation) Logger.Warn("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 未配置 " + DisplayNames.Of(category) + " 设备，" + what + "指令未下发。");
+                return;
+            }
+            string message;
+            var ok = device.Execute(command, args, out message);
+            if (!ok)
+            {
+                Logger.Warn("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " " + device.Name + " 下发 " + command + " 失败: " + message);
+                if (!_settings.Simulation)
+                {
+                    try { _alarms.Raise(AlarmLevel.Warning, "库位 " + SettingsService.CabinetLetter(cabinetIndex), device.Name + " 指令 " + command + " 执行失败: " + message); } catch { }
+                }
+            }
+        }
+
+        private bool TryReadChamberTemp(ChannelRuntime c, out double temperature, out string error)
+        {
+            temperature = 0;
+            error = null;
+            var device = PickDevice(DeviceCategory.TemperatureChamber, c.CabinetIndex);
+            if (device == null)
+            {
+                error = "未配置温箱设备";
+                return false;
+            }
+            if (device.State == DeviceState.Fault)
+            {
+                error = device.Name + " 通讯故障";
+                return false;
+            }
+            var metric = device.GetMetrics().FirstOrDefault(m => m.Name == "温度");
+            if (metric == null || !double.TryParse(metric.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out temperature))
+            {
+                error = device.Name + " 无有效温度数据";
+                return false;
+            }
+            return true;
+        }
+
+        // ---------------- MES 对接 ----------------
+
+        private bool MesPrecheck(string sn, string operatorName, out string workOrder, out string error)
+        {
+            workOrder = string.Empty;
+            error = null;
+            if (_settings.MesMode == MesMode.Disabled) return true;
+            var lenient = !_settings.GetBool("MesBlockOnError", false);
+            try
+            {
+                var client = _mes.CreateClient();
+                var ctx = _mes.CreateContext(operatorName);
+
+                SnCheckResult snResult;
+                string e;
+                if (client.CheckSn(ctx, sn, out snResult, out e))
+                {
+                    if (snResult != null && !snResult.Pass)
+                    {
+                        error = "MES 条码校验未通过: " + (snResult.Message ?? "未知原因");
+                        return false;
+                    }
+                    if (snResult != null) workOrder = snResult.WorkOrder ?? string.Empty;
+                }
+                else if (!lenient)
+                {
+                    error = "MES 条码校验失败: " + (e ?? "通讯异常");
+                    return false;
+                }
+                else Logger.Warn("[MES] 条码校验通讯异常，按放行策略继续: " + e);
+
+                if (_settings.GetBool("MesCheckPrevious", true))
+                {
+                    PreviousProcessResult prev;
+                    if (client.CheckPreviousProcess(ctx, sn, out prev, out e))
+                    {
+                        if (prev != null && !prev.Pass)
+                        {
+                            error = "MES 前工序校验未通过: " + (prev.Message ?? "前工序未完成");
+                            return false;
+                        }
+                    }
+                    else if (!lenient)
+                    {
+                        error = "MES 前工序校验失败: " + (e ?? "通讯异常");
+                        return false;
+                    }
+                    else Logger.Warn("[MES] 前工序校验通讯异常，按放行策略继续: " + e);
+                }
+
+                if (_settings.GetBool("MesCheckUser", false))
+                {
+                    CertificateResult cert;
+                    if (client.CheckUserCertification(ctx, operatorName, out cert, out e))
+                    {
+                        if (cert != null && !cert.Authorized)
+                        {
+                            error = "MES 人员认证未通过: " + (cert.Message ?? "无作业资质");
+                            return false;
+                        }
+                    }
+                    else if (!lenient)
+                    {
+                        error = "MES 人员认证失败: " + (e ?? "通讯异常");
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (lenient)
+                {
+                    Logger.Warn("[MES] 校验异常，按放行策略继续: " + ex.Message);
+                    return true;
+                }
+                error = "MES 校验异常: " + ex.Message;
+                return false;
+            }
+        }
+
+        private string TryMesUpload(ChannelRuntime c, TestRecord record)
+        {
+            if (_settings.MesMode == MesMode.Disabled) return string.Empty;
+            if (!_settings.GetBool("MesAutoUpload", true)) return string.Empty;
+            try
+            {
+                var client = _mes.CreateClient();
+                var ctx = _mes.CreateContext(record.Operator);
+                var data = new AgingTestData
+                {
+                    Sn = record.Sn,
+                    WorkOrder = c.WorkOrder ?? string.Empty,
+                    Model = record.Model,
+                    Station = ctx.Station,
+                    Operator = record.Operator,
+                    Result = record.Result == TestResult.Pass ? "PASS" : "FAIL",
+                    StartTime = record.StartTime,
+                    EndTime = record.EndTime
+                };
+                data.Items.Add(new AgingTestItem { Name = "平均温度", Value = record.AvgTemp.ToString("0.0"), Unit = "℃", Result = record.Result == TestResult.Pass ? "PASS" : "FAIL" });
+                data.Items.Add(new AgingTestItem { Name = "最高温度", Value = record.MaxTemp.ToString("0.0"), Unit = "℃", Result = record.Result == TestResult.Pass ? "PASS" : "FAIL" });
+                data.Items.Add(new AgingTestItem { Name = "最低温度", Value = record.MinTemp.ToString("0.0"), Unit = "℃", Result = record.Result == TestResult.Pass ? "PASS" : "FAIL" });
+                data.Items.Add(new AgingTestItem { Name = "老化时长", Value = record.DurationMinutes.ToString(), Unit = "min", Result = "PASS" });
+
+                string error;
+                var uploaded = client.UploadTestData(ctx, data, out error);
+                if (!uploaded)
+                {
+                    Logger.Warn("通道 " + c.Name + " MES 数据上传失败: " + error);
+                    try { _alarms.Raise(AlarmLevel.Warning, "MES", "通道 " + c.Name + " 条码 " + record.Sn + " 测试数据上传失败: " + error); } catch { }
+                    return "MES上传失败";
+                }
+                if (!string.IsNullOrEmpty(c.WorkOrder))
+                {
+                    PassStationResult passResult;
+                    if (client.CompletePassStation(ctx, record.Sn, c.WorkOrder, out passResult, out error))
+                    {
+                        Logger.Info("[MES] 通道 " + c.Name + " 已调用过站接口: " + record.Sn + " / " + c.WorkOrder);
+                    }
+                    else
+                    {
+                        Logger.Warn("通道 " + c.Name + " MES 过站失败: " + error);
+                        return "MES上传成功/过站失败";
+                    }
+                }
+                // 同时按旧协议上传一份测试文件（便于客户 MES 归档）
+                var bytes = System.Text.Encoding.UTF8.GetBytes("SN=" + record.Sn + ",Result=" + data.Result + ",AvgTemp=" + record.AvgTemp.ToString("0.0"));
+                string fileError;
+                client.UploadFile(ctx, new UploadFileInfo { Sn = record.Sn, WorkOrder = c.WorkOrder ?? string.Empty, FileName = record.Sn + "_aging.txt", Content = bytes, Result = data.Result }, out fileError);
+                return "MES已上传";
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("通道 " + c.Name + " MES 上传异常: " + ex.Message);
+                return "MES上传失败";
+            }
+        }
+
+        // ---------------- 对外操作接口 ----------------
+
+        public bool StartChannel(int index, string sn, long recipeId, string operatorName)
+        {
+            if (index < 0 || index >= ChannelCount) return false;
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.Idle && c.State != ChannelState.Ready) { LastStartError = "通道当前非空闲状态"; return false; }
+                var recipe = _recipeRepo.GetById(recipeId);
+                if (recipe == null) { LastStartError = "配方不存在"; return false; }
+                if (!_settings.Simulation && !HasDevice(DeviceCategory.TemperatureChamber, c.CabinetIndex))
+                {
+                    LastStartError = "库位 " + SettingsService.CabinetLetter(c.CabinetIndex) + " 温箱未配置或离线";
+                    return false;
+                }
+                var cleanSn = string.IsNullOrWhiteSpace(sn) ? string.Empty : sn.Trim();
+                var fromScan = c.State == ChannelState.Ready;
+                if (fromScan)
+                {
+                    if (cleanSn.Length == 0) cleanSn = c.Sn;
+                    else if (!string.Equals(cleanSn, c.Sn, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LastStartError = "位置 " + c.Name + " 已上料产品 " + c.Sn + "，不能改用其他条码启动";
+                        return false;
+                    }
+                }
+                if (cleanSn.Length == 0) cleanSn = GenerateSn(c);
+                string workOrder, error;
+                if (!MesPrecheck(cleanSn, operatorName ?? "操作员", out workOrder, out error))
+                {
+                    LastStartError = error;
+                    Logger.Warn("通道 " + c.Name + " 手动启动被拦截: " + error);
+                    return false;
+                }
+                StartInternal(c, cleanSn, recipe, fromScan ? "扫码上料，开始老化" : "手动开始老化", operatorName, workOrder);
+                LastStartError = null;
+                return true;
+            }
+        }
+
+        public bool StopChannel(int index)
+        {
+            if (index < 0 || index >= ChannelCount) return false;
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.Running && c.State != ChannelState.Fault) return false;
+                Logger.Warn("通道 " + c.Name + " 手动停止: " + c.Sn);
+                ResetInternal(c, "手动停止");
+                return true;
+            }
+        }
+
+        public bool ResetChannel(int index)
+        {
+            if (index < 0 || index >= ChannelCount) return false;
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                ResetInternal(c, "手动复位");
+                return true;
+            }
+        }
+
+        /// <summary>扫码上料：把产品条码预置到指定位置（位置空闲时进入「已上料」状态，等待启动测试）。</summary>
+        public bool LoadProduct(int index, string sn, string operatorName, out string error)
+        {
+            error = null;
+            if (index < 0 || index >= ChannelCount) { error = "位置超出当前布局范围"; return false; }
+            var clean = (sn ?? string.Empty).Trim();
+            if (clean.Length == 0) { error = "产品条码为空"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State == ChannelState.Ready)
+                {
+                    if (string.Equals(c.Sn, clean, StringComparison.OrdinalIgnoreCase)) return true;
+                    error = "位置 " + c.Name + " 已上料产品 " + c.Sn + "，请先下料";
+                    return false;
+                }
+                if (c.State != ChannelState.Idle)
+                {
+                    error = "位置 " + c.Name + " 当前为" + DisplayNames.Of(c.State) + "，不能上料";
+                    return false;
+                }
+                foreach (var other in _channels)
+                {
+                    if (other.Index == index || other.State == ChannelState.Idle) continue;
+                    if (!string.IsNullOrEmpty(other.Sn) && string.Equals(other.Sn, clean, StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "产品码 " + clean + " 已在 " + other.Cabinet + " " + other.Name + "（" + DisplayNames.Of(other.State) + "），不能重复上料";
+                        return false;
+                    }
+                }
+                c.Sn = clean;
+                c.State = ChannelState.Ready;
+                c.Message = "已上料，待启动";
+                c.Recipe = null;
+                c.RecipeName = string.Empty;
+                c.Model = string.Empty;
+                c.Steps = null;
+                c.StepIndex = 0;
+                c.StepName = string.Empty;
+                c.WorkOrder = string.Empty;
+                c.Progress = 0;
+                c.ElapsedSeconds = 0;
+                c.DurationSeconds = 0;
+                c.NextActionTick = 4 + _rnd.Next(8);
+                c.History.Clear();
+                c.HistoryTimes.Clear();
+                Logger.Info("位置 " + c.Name + " 扫码上料: " + clean + "（操作员 " + (string.IsNullOrEmpty(operatorName) ? "操作员" : operatorName) + "）");
+                return true;
+            }
+        }
+
+        /// <summary>下料：移除已上料但尚未开始测试的产品。</summary>
+        public bool UnloadProduct(int index, out string error)
+        {
+            error = null;
+            if (index < 0 || index >= ChannelCount) { error = "位置超出当前布局范围"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.Ready)
+                {
+                    error = "位置 " + c.Name + " 当前为" + DisplayNames.Of(c.State) + "，不能下料";
+                    return false;
+                }
+                var sn = c.Sn;
+                c.Sn = string.Empty;
+                c.State = ChannelState.Idle;
+                c.Message = "待机";
+                c.NextActionTick = 2 + _rnd.Next(8);
+                Logger.Info("位置 " + c.Name + " 下料: " + sn);
+                return true;
+            }
+        }
+
+        /// <summary>读取指定位置的运行状态与条码（扫码流程用）。</summary>
+        public bool TryGetSlot(int index, out ChannelState state, out string sn, out string name)
+        {
+            if (index < 0 || index >= ChannelCount)
+            {
+                state = ChannelState.Idle;
+                sn = string.Empty;
+                name = string.Empty;
+                return false;
+            }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                state = c.State;
+                sn = c.Sn ?? string.Empty;
+                name = c.Name;
+                return true;
+            }
+        }
+
+        /// <summary>离线验收/自检用：让若干通道直接处于运行中状态（含步骤进度与历史曲线）。</summary>
+        public void PreloadDemo()
+        {
+            lock (_tickLock)
+            {
+                RefreshRecipeCache();
+                var n = _channels.Length;
+                if (_recipeCache.Count == 0 || n == 0) return;
+
+                var runningCount = n <= 1 ? n : Math.Max(1, n - 2);
+                var fractions = new[] { 0.18, 0.35, 0.52, 0.66, 0.76, 0.88 };
+                for (var i = 0; i < runningCount && i < n; i++)
+                {
+                    var c = _channels[i];
+                    var recipe = _recipeCache[i % _recipeCache.Count];
+                    StartInternal(c, GenerateSn(c), recipe, "恒温老化中", "自动", string.Empty);
+                    var fraction = fractions[i % fractions.Length];
+                    var elapsed = Math.Max(1, (int)(c.DurationSeconds * fraction));
+                    c.ElapsedSeconds = elapsed;
+                    var step = CurrentStep(c);
+                    c.StepIndex = step == null ? 0 : step.Index;
+                    c.StepName = step == null ? string.Empty : step.Name;
+                    var target = step == null ? c.TargetTemp : step.SetTemperature;
+                    c.CurrentTemp = Math.Round(target - 0.6 + _rnd.NextDouble() * 1.3, 2);
+                    c.MaxTemp = step == null ? c.TargetTemp + 1.4 : step.SetTemperature + 1.4;
+                    c.MinTemp = step == null ? c.TargetTemp - 1.1 : step.SetTemperature - 1.1;
+                    c.SumTemp = c.CurrentTemp * Math.Max(1, elapsed);
+                    c.SampleCount = Math.Max(1, elapsed);
+                    c.Progress = elapsed * 100.0 / c.DurationSeconds;
+                    c.Message = (step == null ? "老化" : step.Name) + "中";
+
+                    c.History.Clear();
+                    c.HistoryTimes.Clear();
+                    var historyBase = DateTime.Now.AddSeconds(-34 * 3);
+                    for (var j = 0; j < 34; j++)
+                    {
+                        var settle = 1 - Math.Exp(-(j + 1) / 6.0);
+                        var sample = 30.0 + (target - 30.0) * settle + Math.Sin(j * 0.75 + i) * 0.35 * settle;
+                        c.History.Add(Math.Round(sample, 2));
+                        c.HistoryTimes.Add(historyBase.AddSeconds(j * 3));
+                    }
+                    c.History[c.History.Count - 1] = c.CurrentTemp;
+                }
+
+                // 展示多种状态：倒数第二个待机、最后一个良品
+                if (n >= 3) ResetInternal(_channels[n - 2], "待机");
+                if (n >= 2)
+                {
+                    var pass = _channels[n - 1];
+                    var recipe = _recipeCache[0];
+                    StartInternal(pass, "XXT" + DateTime.Now.ToString("yyMMdd") + pass.Name + "01", recipe, "老化完成", "自动", string.Empty);
+                    pass.ElapsedSeconds = pass.DurationSeconds;
+                    var lastStep = CurrentStep(pass);
+                    pass.StepIndex = lastStep == null ? 0 : lastStep.Index;
+                    pass.StepName = lastStep == null ? string.Empty : lastStep.Name;
+                    var target = lastStep == null ? pass.TargetTemp : lastStep.SetTemperature;
+                    pass.CurrentTemp = lastStep == null ? recipe.TargetTemp : lastStep.SetTemperature;
+                    pass.MaxTemp = (lastStep == null ? recipe.TargetTemp : lastStep.SetTemperature) + 1.1;
+                    pass.MinTemp = (lastStep == null ? recipe.TargetTemp : lastStep.SetTemperature) - 1.0;
+                    pass.SumTemp = pass.CurrentTemp * pass.DurationSeconds;
+                    pass.SampleCount = Math.Max(1, pass.DurationSeconds);
+                    pass.Progress = 100;
+                    pass.State = ChannelState.Pass;
+                    pass.Message = "老化完成，判定良品";
+                    pass.NextActionTick = 60;
+                    pass.History.Clear();
+                    pass.HistoryTimes.Clear();
+                    var passBase = DateTime.Now.AddSeconds(-34 * 3);
+                    for (var j = 0; j < 34; j++)
+                    {
+                        var settle = 1 - Math.Exp(-(j + 1) / 6.0);
+                        pass.History.Add(Math.Round(30.0 + (target - 30.0) * settle + Math.Sin(j * 0.7) * 0.3 * settle, 2));
+                        pass.HistoryTimes.Add(passBase.AddSeconds(j * 3));
+                    }
+                    pass.History[pass.History.Count - 1] = pass.CurrentTemp;
+                    pass.EndTime = DateTime.Now;
+                }
+
+                var running = _channels.Where(x => x.State == ChannelState.Running).ToList();
+                _avgTemp = running.Count > 0 ? running.Average(x => x.CurrentTemp) : 25.0;
+            }
+        }
+
+        // ---------------- 内部辅助 ----------------
+
+        private string GenerateSn(ChannelRuntime c)
+        {
+            _snSeq++;
+            return "XXT" + DateTime.Now.ToString("yyMMdd") + c.Name + (_snSeq % 1000).ToString("000");
+        }
+
+        private void RefreshRecipeCache()
+        {
+            try
+            {
+                _recipeCache = _recipeRepo.GetAll(true).Where(r => r.Enabled).ToList();
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("读取配方缓存失败: " + ex.Message);
+            }
+        }
+
+        private void RefreshCounts()
+        {
+            try
+            {
+                var today = _records.Query(DateTime.Today, DateTime.Today, null, null);
+                _totalToday = today.Count;
+                _passToday = today.Count(r => r.Result == TestResult.Pass);
+                _failToday = today.Count(r => r.Result == TestResult.Fail);
+            }
+            catch
+            {
+                // 统计失败不影响主流程
+            }
+        }
+
+        private void UpdateTrend(DateTime now)
+        {
+            var running = _channels.Where(c => c.State == ChannelState.Running).ToList();
+            if (running.Count > 0)
+            {
+                _avgTemp = running.Average(c => c.CurrentTemp);
+            }
+            else
+            {
+                _avgTemp = _avgTemp * 0.9 + 25.0 * 0.1;
+            }
+            _trend.Add(new TrendPoint { Time = now, Temperature = Math.Round(_avgTemp, 2) });
+            if (_trend.Count > 60) _trend.RemoveAt(0);
+        }
+
+        private ChannelSnapshot BuildChannelSnapshot(ChannelRuntime c)
+        {
+            var stepText = string.Empty;
+            if (c.State == ChannelState.Running && c.Steps != null && c.Steps.Count > 0)
+            {
+                stepText = "步骤 " + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName;
+            }
+            return new ChannelSnapshot
+            {
+                Index = c.Index,
+                Name = c.Name,
+                Cabinet = c.Cabinet,
+                CabinetIndex = c.CabinetIndex,
+                Row = c.Row,
+                Col = c.Col,
+                PositionCode = SlotCodeParser.FormatPosition(c.Index, _slotRows, _slotCols),
+                SlotText = "第 " + (c.Row + 1) + " 行 第 " + (c.Col + 1) + " 列",
+                State = c.State,
+                StateText = DisplayNames.Of(c.State),
+                Sn = c.Sn ?? string.Empty,
+                RecipeName = c.RecipeName ?? string.Empty,
+                Model = c.Model ?? string.Empty,
+                TargetTemp = (c.State == ChannelState.Idle || c.State == ChannelState.Ready) ? 0 : c.TargetTemp,
+                CurrentTemp = Math.Round(c.CurrentTemp, 1),
+                Progress = Math.Round(c.Progress, 1),
+                ElapsedSeconds = c.ElapsedSeconds,
+                DurationSeconds = c.DurationSeconds,
+                ElapsedText = FormatDuration(c.ElapsedSeconds) + " / " + FormatDuration(c.DurationSeconds),
+                Message = c.Message ?? string.Empty,
+                StepIndex = c.StepIndex,
+                StepCount = c.Steps == null ? 0 : c.Steps.Count,
+                StepName = c.StepName ?? string.Empty,
+                StepText = stepText,
+                WorkOrder = c.WorkOrder ?? string.Empty,
+                History = c.History.Skip(Math.Max(0, c.History.Count - 40)).ToList()
+            };
+        }
+
+        /// <summary>读取单个产品的详细数据（基本数据、温度曲线、步骤、历史测试记录），供详情弹窗使用。</summary>
+        public ChannelDetail GetChannelDetail(int index)
+        {
+            lock (_tickLock)
+            {
+                if (_channels == null || index < 0 || index >= _channels.Length) return null;
+                var c = _channels[index];
+                var detail = new ChannelDetail { Channel = BuildChannelSnapshot(c) };
+                var avg = c.SampleCount > 0 ? c.SumTemp / c.SampleCount : c.CurrentTemp;
+                var maxTemp = c.MaxTemp == double.MinValue ? 0 : c.MaxTemp;
+                var minTemp = c.MinTemp == double.MaxValue ? 0 : c.MinTemp;
+                detail.MaxTemp = Math.Round(maxTemp, 1);
+                detail.MinTemp = Math.Round(minTemp, 1);
+                detail.AvgTemp = Math.Round(avg, 1);
+                detail.Tolerance = c.Tolerance;
+                detail.UpperLimit = Math.Round(StepMaxSetTemp(c) + c.Tolerance, 1);
+                detail.HardLimit = Math.Round(StepMaxSetTemp(c) + c.Tolerance + 5.0, 1);
+                detail.SampleCount = c.SampleCount;
+                detail.StartTime = c.StartTime == default(DateTime) ? (DateTime?)null : c.StartTime;
+                detail.EndTime = c.EndTime;
+                detail.Operator = c.Operator ?? string.Empty;
+                detail.CabinetLetter = SettingsService.CabinetLetter(c.CabinetIndex);
+                detail.SlotText = "第 " + (c.Row + 1) + " 行 第 " + (c.Col + 1) + " 列";
+                detail.PositionCode = SlotCodeParser.FormatPosition(c.Index, _slotRows, _slotCols);
+
+                var step = CurrentStep(c);
+                RecipeStep firstStep = c.Recipe != null && c.Recipe.Steps != null && c.Recipe.Steps.Count > 0 ? c.Recipe.Steps[0] : null;
+                detail.SetVoltage = step != null ? step.SetVoltage : (firstStep != null ? firstStep.SetVoltage : 0);
+                detail.SetCurrent = step != null ? step.SetCurrent : (firstStep != null ? firstStep.SetCurrent : 0);
+                detail.LoadOn = step != null ? step.LoadOn : (firstStep != null && firstStep.LoadOn);
+
+                for (var i = 0; i < c.History.Count; i++)
+                {
+                    var t = i < c.HistoryTimes.Count ? c.HistoryTimes[i] : (detail.StartTime ?? DateTime.Now);
+                    detail.Points.Add(new TrendPoint { Time = t, Temperature = Math.Round(c.History[i], 1) });
+                }
+
+                if (c.Steps != null)
+                {
+                    for (var i = 0; i < c.Steps.Count; i++)
+                    {
+                        var s = c.Steps[i];
+                        var status = "未开始";
+                        if (c.State == ChannelState.Pass || c.State == ChannelState.Fail || c.State == ChannelState.Fault)
+                        {
+                            if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
+                            else if (c.ElapsedSeconds > s.StartAt) status = "已中断";
+                        }
+                        else if (c.State == ChannelState.Running)
+                        {
+                            if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
+                            else if (s.Index == c.StepIndex) status = "进行中";
+                        }
+                        detail.Steps.Add(new ChannelStepInfo
+                        {
+                            Index = s.Index + 1,
+                            Name = s.Name,
+                            DurationSeconds = s.SourceDurationSeconds > 0 ? s.SourceDurationSeconds : s.DurationSeconds,
+                            DurationText = FormatDuration(s.SourceDurationSeconds > 0 ? s.SourceDurationSeconds : s.DurationSeconds),
+                            SetTemperature = Math.Round(s.SetTemperature, 1),
+                            SetVoltage = Math.Round(s.SetVoltage, 1),
+                            SetCurrent = Math.Round(s.SetCurrent, 2),
+                            LoadOn = s.LoadOn,
+                            LoadText = s.LoadOn ? "是" : "否",
+                            Status = status
+                        });
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(c.Sn))
+                {
+                    try
+                    {
+                        var records = _records.Query(null, null, c.Sn, null);
+                        foreach (var r in records)
+                        {
+                            if (string.Equals(r.Sn, c.Sn, StringComparison.OrdinalIgnoreCase) && detail.Records.Count < 20) detail.Records.Add(r);
+                        }
+                    }
+                    catch { }
+                }
+                return detail;
+            }
+        }
+
+        /// <summary>不推进流程，直接获取当前时刻的引擎快照（界面刷新/扫码窗口用）。</summary>
+        public EngineSnapshot CurrentSnapshot()
+        {
+            lock (_tickLock)
+            {
+                return BuildSnapshot(DateTime.Now);
+            }
+        }
+
+        private EngineSnapshot BuildSnapshot(DateTime now)
+        {
+            var snapshot = new EngineSnapshot
+            {
+                Time = now,
+                RunningCount = _channels.Count(c => c.State == ChannelState.Running)
+            };
+            snapshot.TotalToday = _totalToday;
+            snapshot.PassToday = _passToday;
+            snapshot.FailToday = _failToday;
+            snapshot.YieldPercent = _totalToday == 0 ? 0 : _passToday * 100.0 / _totalToday;
+            snapshot.AvgTemp = Math.Round(_avgTemp, 1);
+            snapshot.Simulation = _settings.Simulation;
+            try
+            {
+                snapshot.DeviceCount = _devices.Devices.Count;
+                snapshot.OnlineDevices = _devices.OnlineCount;
+            }
+            catch { }
+            try
+            {
+                snapshot.UnackAlarms = _alarms.UnacknowledgedCount();
+            }
+            catch { }
+
+            foreach (var c in _channels)
+            {
+                snapshot.Channels.Add(BuildChannelSnapshot(c));
+            }
+            snapshot.Trend = _trend.Select(p => new TrendPoint { Time = p.Time, Temperature = p.Temperature }).ToList();
+            lock (_logsLock)
+            {
+                snapshot.RecentLogs = _logs.Skip(Math.Max(0, _logs.Count - 8)).ToList();
+            }
+            return snapshot;
+        }
+
+        private static string FormatDuration(int seconds)
+        {
+            if (seconds < 0) seconds = 0;
+            var ts = TimeSpan.FromSeconds(seconds);
+            return ts.TotalHours >= 1 ? string.Format("{0:00}:{1:00}:{2:00}", (int)ts.TotalHours, ts.Minutes, ts.Seconds) : string.Format("{0:00}:{1:00}", ts.Minutes, ts.Seconds);
+        }
+
+        private void OnLogWritten(string line)
+        {
+            lock (_logsLock)
+            {
+                _logs.Add(line);
+                if (_logs.Count > 80) _logs.RemoveAt(0);
+            }
+        }
+
+        public void Dispose()
+        {
+            Logger.LogWritten -= OnLogWritten;
+            Stop();
+        }
+
+        private class StepRuntime
+        {
+            public int Index;
+            public string Name;
+            public int StartAt;
+            public int EndAt;
+            public int DurationSeconds;
+            /// <summary>工艺原始时长（秒，仿真压缩前）。</summary>
+            public int SourceDurationSeconds;
+            public double SetTemperature;
+            public double SetVoltage;
+            public double SetCurrent;
+            public bool LoadOn;
+        }
+
+        private class ChannelRuntime
+        {
+            public int Index;
+            public string Name;
+            public string Cabinet;
+            public int CabinetIndex;
+            public int Row;
+            public int Col;
+            public ChannelState State;
+            public string Sn = string.Empty;
+            public Recipe Recipe;
+            public string RecipeName = string.Empty;
+            public string Model = string.Empty;
+            public string WorkOrder = string.Empty;
+            public double TargetTemp = 25;
+            public double Tolerance = 3;
+            public double CurrentTemp = 25;
+            public double Progress;
+            public int ElapsedSeconds;
+            public int DurationSeconds;
+            public int VirtualTotalSeconds;
+            public int NextActionTick;
+            public double SumTemp;
+            public int SampleCount;
+            public double MaxTemp = double.MinValue;
+            public double MinTemp = double.MaxValue;
+            public bool TempExceeded;
+            public DateTime StartTime;
+            public string Operator;
+            public string Message = string.Empty;
+            public List<StepRuntime> Steps;
+            public int StepIndex;
+            public string StepName = string.Empty;
+            public DateTime? EndTime;
+            public readonly List<double> History = new List<double>();
+            public readonly List<DateTime> HistoryTimes = new List<DateTime>();
+        }
+    }
+}
