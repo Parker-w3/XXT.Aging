@@ -18,6 +18,7 @@ namespace XXT.UI.Forms
     public partial class MainForm : Form
     {
         /// <summary>应用服务与系统设置。</summary>
+        /// 1233wp修改
         private readonly AppServices _services;
         private readonly User _user;
         private Timer _clockTimer;
