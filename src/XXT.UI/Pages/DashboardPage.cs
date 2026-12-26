@@ -135,6 +135,8 @@ namespace XXT.UI.Pages
                     cards.Add(card);
                 }
                 panel.Cards = slotCards;
+                var cabForStart = cab;
+                panel.StartClicked += delegate { StartCabinetAt(cabForStart); };
                 _cabinetPanels.Add(panel);
                 _channelsPanel.Controls.Add(panel);
 
@@ -350,21 +352,52 @@ namespace XXT.UI.Pages
             {
                 var running = 0;
                 var ready = 0;
+                var starting = 0;
                 for (var s = 0; s < perCabinet; s++)
                 {
                     var index = p * perCabinet + s;
                     if (index >= snapshot.Channels.Count) continue;
-                    var st = snapshot.Channels[index].State;
-                    if (st == ChannelState.Running) running++;
-                    else if (st == ChannelState.Ready) ready++;
+                    var ch = snapshot.Channels[index];
+                    if (ch.State == ChannelState.Running)
+                    {
+                        running++;
+                        if (ch.PowerStarting) starting++;
+                    }
+                    else if (ch.State == ChannelState.Ready) ready++;
                 }
                 var summary = _services.Settings.SlotRows + " 行 × " + _services.Settings.SlotCols + " 列 · 运行 " + running + " / " + perCabinet;
+                if (starting > 0) summary += " · 启动中 " + starting;
                 if (ready > 0) summary += " · 已上料 " + ready;
                 _cabinetPanels[p].Summary = summary;
+                _cabinetPanels[p].CanStart = ready > 0;
             }
 
             UpdatePageInfo(snapshot);
             _chart.SetData(snapshot.Trend);
+        }
+
+        /// <summary>启动当前库位所有已扫码上料（有条码）的通道。</summary>
+        private void StartCabinetAt(int cabinetIndex)
+        {
+            var recipes = _services.Recipes.GetEnabled();
+            if (recipes.Count == 0)
+            {
+                Ui.Info(this, "暂无启用的配方，请先在「配方管理」中启用配方。");
+                return;
+            }
+            var operatorName = _user != null ? _user.UserName : "操作员";
+            int started;
+            string error;
+            var ok = _services.Engine.StartCabinet(cabinetIndex, recipes[0].Id, operatorName, out started, out error);
+            if (cabinetIndex >= 0 && cabinetIndex < _pageCount) ShowCabinetPage(cabinetIndex);
+            if (!ok)
+            {
+                Ui.Info(this, string.IsNullOrEmpty(error) ? "库位启动失败。" : error);
+                return;
+            }
+            var letter = SettingsService.CabinetLetter(cabinetIndex);
+            if (!string.IsNullOrEmpty(error)) Ui.Info(this, "库位 " + letter + " 已启动 " + started + " 个通道；" + error);
+            else Ui.Info(this, "库位 " + letter + " 已启动 " + started + " 个通道（正在启动，上电到位后开始计时）。");
         }
 
         private void OnChannelClick(int index)

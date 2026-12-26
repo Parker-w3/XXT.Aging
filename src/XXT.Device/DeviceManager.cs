@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using XXT.Device.Can;
+using XXT.Device.Drivers;
 using XXT.Domain;
 using XXT.Infrastructure;
 
@@ -20,6 +22,14 @@ namespace XXT.Device
             Register("SimElectronicLoad", cfg => new SimElectronicLoad(cfg));
             Register("SimIo", cfg => new SimIoModule(cfg));
             Register("ModbusTcp", cfg => new ModbusTcpDevice(cfg));
+            // CAN 总线卡（ZLG / PCAN / 串口 SLCAN）与仿真 CAN
+            Register("CanSim", cfg => new CanBusDevice(cfg));
+            Register("CanZlgUsbCan", cfg => new CanBusDevice(cfg));
+            Register("CanZlgCanFd", cfg => new CanBusDevice(cfg));
+            Register("CanPcan", cfg => new CanBusDevice(cfg));
+            Register("CanSlcan", cfg => new CanBusDevice(cfg));
+            // 通用 SCPI 程控电源（TCP/LAN 或 串口）
+            Register("ScpiPower", cfg => new ScpiPowerDevice(cfg));
         }
 
         public static void Register(string driverType, Func<DeviceConfig, DeviceBase> factory)

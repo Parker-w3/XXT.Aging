@@ -24,6 +24,7 @@ namespace XXT.UI.Dialogs
         private ChannelDetail _detail;
         private string _stepSignature = string.Empty;
         private string _recordSignature = string.Empty;
+        private string _canSignature = string.Empty;
 
         public ProductDetailDialog()
         {
@@ -48,6 +49,7 @@ namespace XXT.UI.Dialogs
         {
             Ui.HookFitColumns(_gridSteps);
             Ui.HookFitColumns(_gridRecords);
+            Ui.HookFitColumns(_gridCan);
             chromeButton1.Click += delegate { Close(); };
             uIButton1.Click += delegate { Close(); };
             _btnUnload.Click += delegate { Unload(); };
@@ -196,6 +198,35 @@ namespace XXT.UI.Dialogs
                 _gridRecords.DataSource = new BindingList<RecordRow>(rows);
             }
             _lblRecordSummary.Text = rows.Count == 0 ? "暂无历史记录" : "共 " + rows.Count + " 条";
+
+            // CAN 产品回读数据
+            var canRows = d.CanSignals == null
+                ? new List<CanRow>()
+                : d.CanSignals.Select(x => new CanRow
+                {
+                    Name = x.Name,
+                    ValueText = string.IsNullOrEmpty(x.ValueText) ? x.Value.ToString("0.##") : x.ValueText,
+                    Unit = x.Unit ?? string.Empty,
+                    FrameText = string.IsNullOrEmpty(x.Raw) ? (x.FrameId ?? string.Empty) : ((x.FrameId ?? string.Empty) + "  " + x.Raw),
+                    TimeText = x.UpdatedAt == default(DateTime) ? "—" : x.UpdatedAt.ToString("HH:mm:ss")
+                }).ToList();
+            var canSig = string.Join("|", canRows.Select(x => x.Name + ":" + x.ValueText + ":" + x.Unit + ":" + x.FrameText + ":" + x.TimeText));
+            if (canSig != _canSignature)
+            {
+                _canSignature = canSig;
+                _gridCan.DataSource = new BindingList<CanRow>(canRows);
+            }
+            _lblCanSummary.Text = (string.IsNullOrEmpty(d.CanStatusText) ? "CAN" : d.CanStatusText)
+                                  + " · " + (canRows.Count == 0 ? "暂无回读数据" : canRows.Count + " 个信号");
+        }
+
+        public sealed class CanRow
+        {
+            public string Name { get; set; }
+            public string ValueText { get; set; }
+            public string Unit { get; set; }
+            public string FrameText { get; set; }
+            public string TimeText { get; set; }
         }
 
         public sealed class RecordRow

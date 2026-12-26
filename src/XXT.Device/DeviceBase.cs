@@ -21,6 +21,7 @@ namespace XXT.Device
             Category = config.Category;
             DriverType = config.DriverType;
             Address = config.Address;
+            Parameters = config.Parameters ?? string.Empty;
             _enabled = config.Enabled;
         }
 
@@ -29,6 +30,7 @@ namespace XXT.Device
         public DeviceCategory Category { get; private set; }
         public string DriverType { get; private set; }
         public string Address { get; private set; }
+        public string Parameters { get; private set; }
 
         public DeviceState State
         {
@@ -102,6 +104,23 @@ namespace XXT.Device
                 message = "执行失败: " + ex.Message;
                 return false;
             }
+        }
+
+        public virtual bool ExecuteForChannel(string channelKey, string command, string args, out string message)
+        {
+            return Execute(command, args, out message);
+        }
+
+        public virtual string ResolveChannelScope(string channelKey)
+        {
+            return string.Empty;
+        }
+
+        /// <summary>默认不支持回读；电源/负载等驱动重写本方法提供设定/输出回读（如 "V=12.00;I=1.50;OUT=1"）。</summary>
+        public virtual bool Readback(string channelKey, out string payload)
+        {
+            payload = null;
+            return false;
         }
 
         protected abstract void OnOpen();

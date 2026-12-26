@@ -108,6 +108,18 @@ namespace XXT.UI.Dialogs
             {
                 _txtParameters.Text = string.Empty;
             }
+            else if (driver.StartsWith("Can", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace((_txtAddress.Text ?? string.Empty).Trim()))
+            {
+                // CAN 卡默认地址提示（实际适配器参数在 Parameters JSON 中配置）
+                if (string.Equals(driver, "CanSim", StringComparison.OrdinalIgnoreCase)) _txtAddress.Text = "virtual";
+                else if (string.Equals(driver, "CanSlcan", StringComparison.OrdinalIgnoreCase)) _txtAddress.Text = "COM3:115200";
+                else if (string.Equals(driver, "CanPcan", StringComparison.OrdinalIgnoreCase)) _txtAddress.Text = "0x51";
+                else _txtAddress.Text = "0";
+            }
+            else if (string.Equals(driver, "ScpiPower", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace((_txtAddress.Text ?? string.Empty).Trim()))
+            {
+                _txtAddress.Text = "192.168.1.50:5025";
+            }
         }
 
         private void Save()

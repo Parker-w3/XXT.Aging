@@ -147,7 +147,7 @@ namespace XXT.UI.Dialogs
             this.uILabel5.Size = new System.Drawing.Size(56, 17);
             this.uILabel5.StyleCustomMode = true;
             this._cmbDriver.Name = "_cmbDriver";
-            this._cmbDriver.Items.AddRange(new object[] { "ModbusTcp", "SimChamber", "SimElectronicLoad", "SimIo", "SimPlc", "SimPowerSupply" });
+            this._cmbDriver.Items.AddRange(new object[] { "CanPcan", "CanSim", "CanSlcan", "CanZlgCanFd", "CanZlgUsbCan", "ModbusTcp", "ScpiPower", "SimChamber", "SimElectronicLoad", "SimIo", "SimPlc", "SimPowerSupply" });
             this._cmbDriver.Text = "ModbusTcp";
             this._cmbDriver.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._cmbDriver.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);

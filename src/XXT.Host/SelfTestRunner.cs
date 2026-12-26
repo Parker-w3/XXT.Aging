@@ -12,6 +12,7 @@ using System.Threading;
 using XXT.Application;
 using XXT.Data;
 using XXT.Device;
+using XXT.Device.Can;
 using XXT.Domain;
 using XXT.Infrastructure;
 using XXT.Mes;
@@ -267,9 +268,9 @@ namespace XXT.Host
             // 已上料产品可直接启动，使用扫码条码；详情包含基本数据/曲线/步骤
             scan.ResetPending();
             var started = services.Engine.StartChannel(1, null, recipeId, "admin");
-            services.Engine.TickOnce();
-            services.Engine.TickOnce();
-            services.Engine.TickOnce();
+            var bootTick = services.Engine.CurrentSnapshot().Channels[1];
+            var startingSeen = bootTick != null && bootTick.PowerStarting && bootTick.StateText == "正在启动" && bootTick.ElapsedSeconds == 0;
+            for (var i = 0; i < 6; i++) services.Engine.TickOnce();
             var detail = services.Engine.GetChannelDetail(1);
             var detailOk = started && detail != null && detail.Channel != null && detail.Channel.Sn == "SCAN0001"
                            && detail.Channel.State == ChannelState.Running && detail.Points.Count >= 4
@@ -277,6 +278,12 @@ namespace XXT.Host
                            && detail.PositionCode == "A-02" && detail.StartTime.HasValue;
             Check("产品详情数据：基本数据+温度曲线+工艺步骤", detailOk,
                 detail == null ? "无详情" : "SN=" + detail.Channel.Sn + "，采样=" + detail.Points.Count + "，步骤=" + detail.Steps.Count + "，上限=" + detail.UpperLimit + "，硬限=" + detail.HardLimit);
+            var canDetail = services.Engine.GetChannelDetail(1);
+            var canDevices = services.DeviceManager.DevicesOf(DeviceCategory.CanBus);
+            var canOk = canDetail != null && canDetail.CanSignals != null && canDetail.CanSignals.Count >= 4
+                        && canDetail.CanSignals.Any(x => x.Name == "电池电压") && !string.IsNullOrEmpty(canDetail.CanStatusText);
+            Check("CAN 回读数据：产品详情包含 CAN 信号（仿真/适配器）", canOk && canDevices.Count >= 1 && startingSeen,
+                canDetail == null ? "无详情" : "信号=" + (canDetail.CanSignals == null ? 0 : canDetail.CanSignals.Count) + "，CAN=" + canDetail.CanStatusText + "，启动提示=" + (startingSeen ? "正在启动" : "未出现"));
 
             EngineSnapshot last = null;
             services.Engine.SnapshotUpdated += delegate(object s, EngineSnapshot e) { last = e; };
@@ -330,6 +337,60 @@ namespace XXT.Host
 
             for (var i = 0; i < services.Engine.ChannelCount; i++) services.Engine.ResetChannel(i);
             scan.ResetPending();
+
+            // 上电启动：正在启动阶段不计时，上电到位后才开始计时
+            var upStarted = services.Engine.StartChannel(0, "BOOT0001", recipeId, "admin");
+            var bootSnap = services.Engine.CurrentSnapshot().Channels[0];
+            var bootStarting = upStarted && bootSnap != null && bootSnap.State == ChannelState.Running && bootSnap.PowerStarting
+                               && bootSnap.StateText == "正在启动" && bootSnap.ElapsedSeconds == 0;
+            for (var i = 0; i < 4; i++) services.Engine.TickOnce();
+            var bootAfter = services.Engine.CurrentSnapshot().Channels[0];
+            var bootDetail = services.Engine.GetChannelDetail(0);
+            var bootDone = bootAfter != null && bootAfter.State == ChannelState.Running && !bootAfter.PowerStarting
+                           && bootAfter.ElapsedSeconds >= 1 && bootDetail != null && bootDetail.StartTime.HasValue;
+            Check("上电启动：正在启动阶段不计时，上电到位后开始计时", bootStarting && bootDone,
+                "开始=" + (bootSnap == null ? "-" : bootSnap.StateText + "，秒=" + bootSnap.ElapsedSeconds) +
+                "；到位后=" + (bootAfter == null ? "-" : bootAfter.StateText + "，秒=" + bootAfter.ElapsedSeconds));
+            services.Engine.ResetChannel(0);
+
+            // 库位一键启动：只启动当前库位所有有条码（已上料）通道
+            string loadErr;
+            var l0 = services.Engine.LoadProduct(0, "CAB0001", "admin", out loadErr);
+            var l1 = services.Engine.LoadProduct(1, "CAB0002", "admin", out loadErr);
+            int cabStarted;
+            string cabErr;
+            var cabOk = services.Engine.StartCabinet(0, recipeId, "admin", out cabStarted, out cabErr);
+            ChannelState cabSt0, cabSt2;
+            string cabSn0, cabSn2, cabNm0, cabNm2;
+            services.Engine.TryGetSlot(0, out cabSt0, out cabSn0, out cabNm0);
+            services.Engine.TryGetSlot(2, out cabSt2, out cabSn2, out cabNm2);
+            var cabTest = l0 && l1 && cabOk && cabStarted == 2 && cabSt0 == ChannelState.Running && cabSt2 == ChannelState.Idle && string.IsNullOrEmpty(cabSn2);
+            Check("库位启动：一键启动当前库位所有有条码通道（空闲位不启动）", cabTest,
+                "已启动=" + cabStarted + "；A1=" + cabSt0 + "/" + cabSn0 + "，A3=" + cabSt2 + "/" + cabSn2 + (string.IsNullOrEmpty(cabErr) ? string.Empty : "；" + cabErr));
+            for (var i = 0; i < services.Engine.ChannelCount; i++) services.Engine.ResetChannel(i);
+
+            // CAN 仿真设备信号生成（真实卡未接入时的回退数据）
+            var canCfg = new DeviceConfig
+            {
+                Id = 9101,
+                Name = "CAN 自检（仿真）",
+                Category = DeviceCategory.CanBus,
+                DriverType = "CanSim",
+                Address = "virtual",
+                Enabled = true,
+                Simulated = true,
+                Parameters = "{}"
+            };
+            var canDev = DeviceDriverRegistry.Create(canCfg);
+            canDev.Open();
+            var canBus = canDev as CanBusDevice;
+            var sigs = canBus == null ? new List<CanSignalValue>() : new List<CanSignalValue>(canBus.GetChannelSignals("A1", 0, 25));
+            var canSimOk = canDev.State == DeviceState.Idle && sigs.Count >= 4 && sigs.Any(x => x.Name == "电池电压");
+            string canMsg;
+            var canReadCmd = canDev.Execute("READBACK", null, out canMsg);
+            Check("CAN 设备驱动（仿真）：通道信号回读与指令", canSimOk && canReadCmd,
+                "状态=" + DisplayNames.Of(canDev.State) + "，信号=" + sigs.Count + "，回读=" + canMsg);
+            canDev.Close();
         }
 
         private static void RunModbusLoopbackTest()

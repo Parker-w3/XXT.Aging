@@ -116,6 +116,18 @@ namespace XXT.Domain
         public string Remark { get; set; }
     }
 
+    /// <summary>CAN 总线从产品回读到的信号（通道详情展示用）。</summary>
+    public class CanSignalValue
+    {
+        public string Name { get; set; }
+        public double Value { get; set; }
+        public string ValueText { get; set; }
+        public string Unit { get; set; }
+        public string FrameId { get; set; }
+        public string Raw { get; set; }
+        public DateTime UpdatedAt { get; set; }
+    }
+
     public class AlarmRecord
     {
         public long Id { get; set; }

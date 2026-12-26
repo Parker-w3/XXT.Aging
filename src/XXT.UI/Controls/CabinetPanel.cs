@@ -9,9 +9,13 @@ namespace XXT.UI
     public class CabinetPanel : Control
     {
         private string _summary = string.Empty;
+        private bool _btnHover;
+        private bool _canStart;
         private const int HeaderHeight = 30;
         private const int Pad = 8;
         private const int Gap = 8;
+        private const int StartButtonWidth = 88;
+        private const int StartButtonHeight = 22;
 
         public CabinetPanel()
         {
@@ -36,6 +40,59 @@ namespace XXT.UI
                 if (_summary == text) return;
                 _summary = text;
                 Invalidate();
+            }
+        }
+
+        /// <summary>本库位是否有可启动的通道（已扫码上料、有条码）；决定"启动本库位"按钮是否可用。</summary>
+        public bool CanStart
+        {
+            get { return _canStart; }
+            set
+            {
+                if (_canStart == value) return;
+                _canStart = value;
+                Invalidate();
+            }
+        }
+
+        /// <summary>点击"启动本库位"按钮（启动当前库位所有有条码通道）。</summary>
+        public event EventHandler StartClicked;
+
+        private Rectangle StartButtonRect(int width)
+        {
+            return new Rectangle(width - 12 - StartButtonWidth, 4, StartButtonWidth, StartButtonHeight);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            var hit = _canStart && StartButtonRect(Width).Contains(e.Location);
+            Cursor = hit ? Cursors.Hand : Cursors.Default;
+            if (hit != _btnHover)
+            {
+                _btnHover = hit;
+                Invalidate(StartButtonRect(Width));
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_btnHover)
+            {
+                _btnHover = false;
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && _canStart && StartButtonRect(Width).Contains(e.Location))
+            {
+                var handler = StartClicked;
+                if (handler != null) handler(this, EventArgs.Empty);
             }
         }
 
@@ -79,10 +136,23 @@ namespace XXT.UI
             {
                 using (var sumFont = Theme.Font(8.2f))
                 using (var sumBrush = new SolidBrush(Theme.Muted))
-                using (var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                using (var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 {
-                    g.DrawString(_summary, sumFont, sumBrush, new RectangleF(60, 1, w - 72, HeaderHeight - 1), right);
+                    g.DrawString(_summary, sumFont, sumBrush, new RectangleF(60, 1, Math.Max(0, w - 72 - StartButtonWidth - 12), HeaderHeight - 1), right);
                 }
+            }
+
+            // 库位级"启动本库位"按钮：一键启动当前库位所有有条码（已上料）的通道
+            var btn = StartButtonRect(w);
+            using (var btnFill = new SolidBrush(_canStart ? (_btnHover ? Color.FromArgb(52, 106, 146) : Theme.Primary) : Color.FromArgb(226, 231, 236)))
+            using (var btnBorder = new Pen(_canStart ? Theme.Primary : Theme.Border, 1f))
+            using (var btnText = new SolidBrush(_canStart ? Color.White : Color.FromArgb(140, 150, 160)))
+            using (var btnFont = Theme.Font(8.6f, FontStyle.Bold))
+            using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+            {
+                g.FillRectangle(btnFill, btn);
+                g.DrawRectangle(btnBorder, btn.X, btn.Y, btn.Width - 1, btn.Height - 1);
+                g.DrawString("启动本库位", btnFont, btnText, btn, center);
             }
         }
 

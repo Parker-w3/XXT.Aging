@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using Newtonsoft.Json.Linq;
 using XXT.Device;
+using XXT.Device.Can;
 using XXT.Domain;
 using XXT.Infrastructure;
 using XXT.Mes;
@@ -49,12 +51,6 @@ namespace XXT.Application
         private int _slotRows;
         private int _slotCols;
         private int _slotsPerCabinet;
-        // 每个库位的输出设定缓存（避免重复下发）
-        private double[] _cabTemp;
-        private double[] _cabVolt;
-        private double[] _cabCurr;
-        private bool[] _cabLoad;
-        private bool[] _cabActive;
 
         public AgingEngine(ITestRecordRepository records, IRecipeRepository recipeRepo, AlarmService alarms, DeviceManager devices, SettingsService settings, MesService mes)
         {
@@ -108,17 +104,13 @@ namespace XXT.Application
             _slotCols = cols;
             _slotsPerCabinet = perCabinet;
 
-            _cabTemp = new double[cabinets];
-            _cabVolt = new double[cabinets];
-            _cabCurr = new double[cabinets];
-            _cabLoad = new bool[cabinets];
-            _cabActive = new bool[cabinets];
-            for (var i = 0; i < cabinets; i++)
-            {
-                _cabTemp[i] = 25.0;
-                _cabVolt[i] = -1;
-                _cabCurr[i] = -1;
-            }
+            _outVolt.Clear();
+            _outCurr.Clear();
+            _outLoad.Clear();
+            _outTemp.Clear();
+            _outPowerMeta.Clear();
+            _outLoadMeta.Clear();
+            _tempEnabled.Clear();
 
             var channels = new ChannelRuntime[total];
             for (var i = 0; i < total; i++)
@@ -225,7 +217,8 @@ namespace XXT.Application
                     break;
 
                 case ChannelState.Running:
-                    StepRunning(c, now);
+                    if (c.PowerStarting) StepPowerStarting(c, now);
+                    else StepRunning(c, now);
                     break;
 
                 case ChannelState.Pass:
@@ -268,6 +261,22 @@ namespace XXT.Application
                 return;
             }
             StartInternal(c, sn, recipe, "自动开始老化", "自动", workOrder);
+        }
+
+        /// <summary>上电启动阶段：等待输出到位（回读/稳定），到位后才开始工艺计时与温度采样。</summary>
+        private void StepPowerStarting(ChannelRuntime c, DateTime now)
+        {
+            if (c.PowerStartTicksLeft > 0)
+            {
+                c.PowerStartTicksLeft--;
+                c.Message = "正在启动：上电准备中…";
+                return;
+            }
+            c.PowerStarting = false;
+            c.StartTime = now;
+            c.Progress = 0;
+            c.Message = (string.IsNullOrEmpty(c.StepName) ? "老化" : c.StepName) + "中";
+            Logger.Info("通道 " + c.Name + " 上电到位，开始工艺计时（" + c.Sn + "）。");
         }
 
         private void StepRunning(ChannelRuntime c, DateTime now)
@@ -504,13 +513,15 @@ namespace XXT.Application
             c.WorkOrder = workOrder ?? string.Empty;
             c.State = ChannelState.Running;
             c.Operator = operatorName ?? "自动";
-            c.Message = message ?? "开始老化";
+            c.PowerStarting = true;
+            c.PowerStartTicksLeft = Math.Max(0, _settings.GetInt("PowerStartTicks", 1));
+            c.Message = "正在启动：上电准备中…";
             c.History.Clear();
             c.HistoryTimes.Clear();
             c.History.Add(c.CurrentTemp);
             c.HistoryTimes.Add(c.StartTime);
 
-            Logger.Info("通道 " + c.Name + " 开始老化: " + sn + " / " + recipe.Name + "（" + steps.Count + " 步，目标 " + c.TargetTemp.ToString("0.0") + "℃" +
+            Logger.Info("通道 " + c.Name + " 开始上电启动: " + sn + " / " + recipe.Name + "（" + steps.Count + " 步，目标 " + c.TargetTemp.ToString("0.0") + "℃，上电到位后开始计时" +
                         (_settings.Simulation ? "，仿真时间压缩 ×" + DemoTimeScale : string.Empty) + "）");
         }
 
@@ -539,6 +550,8 @@ namespace XXT.Application
             c.CurrentTemp = 25.0;
             c.Operator = string.Empty;
             c.EndTime = null;
+            c.PowerStarting = false;
+            c.PowerStartTicksLeft = 0;
             c.History.Clear();
             c.HistoryTimes.Clear();
             c.Message = message ?? "待机";
@@ -547,16 +560,39 @@ namespace XXT.Application
 
         // ---------------- 设备输出同步 ----------------
 
-        /// <summary>把运行中通道当前步骤的设定值按库位合并后下发到温箱/电源/电子负载。</summary>
+        private sealed class OutputGroup
+        {
+            public IDevice Device;
+            public string ChannelKey = string.Empty;
+            public double Volt;
+            public double Curr;
+            public bool Load;
+        }
+
+        // 电源/负载按「设备 + 通道回路」分组缓存上一拍已成功下发的值（多路电源可逐通道独立设定）
+        private readonly Dictionary<string, double> _outVolt = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, double> _outCurr = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, bool> _outLoad = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, IDevice> _outPowerMeta = new Dictionary<string, IDevice>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, IDevice> _outLoadMeta = new Dictionary<string, IDevice>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<int, double> _outTemp = new Dictionary<int, double>();
+        private readonly HashSet<int> _tempEnabled = new HashSet<int>();
+
+        /// <summary>
+        /// 输出仲裁与时序下发：
+        /// 温箱：每库位一台，按运行通道取最高设定温度；
+        /// 电源/负载：按设备+通道回路分组（共享单输出电源取 max；多路/独立电源按通道分别下发）。
+        /// 只有回读成功才更新缓存，失败下一拍自动重试；库位无运行通道时温箱停止、电源归零、负载关闭。
+        /// </summary>
         private void SyncCabinetOutputs()
         {
             if (_channels == null) return;
             var cabinets = _cabinetCount;
+            if (cabinets <= 0) return;
             var desiredTemp = new double[cabinets];
-            var desiredVolt = new double[cabinets];
-            var desiredCurr = new double[cabinets];
-            var desiredLoad = new bool[cabinets];
-            var active = new bool[cabinets];
+            var tempActive = new bool[cabinets];
+            var powerGroups = new Dictionary<string, OutputGroup>(StringComparer.OrdinalIgnoreCase);
+            var loadGroups = new Dictionary<string, OutputGroup>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var c in _channels)
             {
@@ -564,69 +600,177 @@ namespace XXT.Application
                 var step = CurrentStep(c);
                 if (step == null) continue;
                 var cab = c.CabinetIndex;
-                if (!active[cab])
+                if (cab < 0 || cab >= cabinets) continue;
+                if (!tempActive[cab]) { tempActive[cab] = true; desiredTemp[cab] = step.SetTemperature; }
+                else if (step.SetTemperature > desiredTemp[cab]) desiredTemp[cab] = step.SetTemperature;
+
+                var pdev = PickDeviceForChannel(DeviceCategory.DcPower, c);
+                if (pdev != null)
                 {
-                    active[cab] = true;
-                    desiredTemp[cab] = step.SetTemperature;
-                    desiredVolt[cab] = step.SetVoltage;
-                    desiredCurr[cab] = step.SetCurrent;
-                    desiredLoad[cab] = step.LoadOn;
+                    var scope = pdev.ResolveChannelScope(c.Name);
+                    var key = GroupKey(pdev, scope);
+                    OutputGroup g;
+                    if (!powerGroups.TryGetValue(key, out g))
+                    {
+                        g = new OutputGroup { Device = pdev, ChannelKey = scope };
+                        powerGroups[key] = g;
+                        _outPowerMeta[key] = pdev;
+                    }
+                    if (step.SetVoltage > g.Volt) g.Volt = step.SetVoltage;
+                    if (step.SetCurrent > g.Curr) g.Curr = step.SetCurrent;
                 }
-                else
+
+                var ldev = PickDeviceForChannel(DeviceCategory.ElectronicLoad, c);
+                if (ldev != null)
                 {
-                    if (step.SetTemperature > desiredTemp[cab]) desiredTemp[cab] = step.SetTemperature;
-                    if (step.SetVoltage > desiredVolt[cab]) desiredVolt[cab] = step.SetVoltage;
-                    if (step.SetCurrent > desiredCurr[cab]) desiredCurr[cab] = step.SetCurrent;
-                    desiredLoad[cab] = desiredLoad[cab] || step.LoadOn;
+                    var scope = ldev.ResolveChannelScope(c.Name);
+                    var key = GroupKey(ldev, scope);
+                    OutputGroup g;
+                    if (!loadGroups.TryGetValue(key, out g))
+                    {
+                        g = new OutputGroup { Device = ldev, ChannelKey = scope };
+                        loadGroups[key] = g;
+                        _outLoadMeta[key] = ldev;
+                    }
+                    g.Load = g.Load || step.LoadOn;
                 }
             }
 
+            // 温箱按库位
             for (var cab = 0; cab < cabinets; cab++)
             {
                 var letter = SettingsService.CabinetLetter(cab);
-                if (active[cab])
+                if (tempActive[cab])
                 {
-                    if (!_cabActive[cab])
+                    double prev;
+                    if (!_outTemp.TryGetValue(cab, out prev) || Math.Abs(desiredTemp[cab] - prev) > 0.05)
                     {
-                        Logger.Info("库位 " + letter + " 输出使能: 温箱 " + desiredTemp[cab].ToString("0.0") + "℃ / " + desiredVolt[cab].ToString("0.0") + "V / " +
-                                    desiredCurr[cab].ToString("0.0") + "A / 负载" + (desiredLoad[cab] ? "开" : "关"));
+                        if (!_tempEnabled.Contains(cab))
+                        {
+                            Logger.Info("库位 " + letter + " 温箱输出使能: 目标 " + desiredTemp[cab].ToString("0.0") + "℃");
+                        }
+                        if (Send(cab, DeviceCategory.TemperatureChamber, "SETTEMP", desiredTemp[cab].ToString("0.0", CultureInfo.InvariantCulture), "目标温度"))
+                        {
+                            _outTemp[cab] = desiredTemp[cab];
+                            _tempEnabled.Add(cab);
+                        }
                     }
-                    if (Math.Abs(desiredTemp[cab] - _cabTemp[cab]) > 0.05)
-                    {
-                        _cabTemp[cab] = desiredTemp[cab];
-                        Send(cab, DeviceCategory.TemperatureChamber, "SETTEMP", desiredTemp[cab].ToString("0.0", CultureInfo.InvariantCulture), "目标温度");
-                    }
-                    if (Math.Abs(desiredVolt[cab] - _cabVolt[cab]) > 0.001)
-                    {
-                        _cabVolt[cab] = desiredVolt[cab];
-                        Send(cab, DeviceCategory.DcPower, "SETVOLTAGE", desiredVolt[cab].ToString("0.00", CultureInfo.InvariantCulture), "电压");
-                    }
-                    if (Math.Abs(desiredCurr[cab] - _cabCurr[cab]) > 0.001)
-                    {
-                        _cabCurr[cab] = desiredCurr[cab];
-                        Send(cab, DeviceCategory.DcPower, "SETCURRENT", desiredCurr[cab].ToString("0.00", CultureInfo.InvariantCulture), "电流");
-                    }
-                    if (desiredLoad[cab] != _cabLoad[cab])
-                    {
-                        _cabLoad[cab] = desiredLoad[cab];
-                        Send(cab, DeviceCategory.ElectronicLoad, desiredLoad[cab] ? "ON" : "OFF", null, "电子负载");
-                    }
-                    _cabActive[cab] = true;
                 }
-                else if (_cabActive[cab])
+                else if (_tempEnabled.Contains(cab))
                 {
-                    _cabActive[cab] = false;
-                    _cabTemp[cab] = 25.0;
-                    _cabVolt[cab] = 0;
-                    _cabCurr[cab] = 0;
-                    _cabLoad[cab] = false;
-                    Send(cab, DeviceCategory.TemperatureChamber, "STOP", null, "温箱停止");
-                    Send(cab, DeviceCategory.DcPower, "SETVOLTAGE", "0", "电压归零");
-                    Send(cab, DeviceCategory.DcPower, "SETCURRENT", "0", "电流归零");
-                    Send(cab, DeviceCategory.ElectronicLoad, "OFF", null, "电子负载关闭");
-                    Logger.Info("库位 " + letter + " 无运行通道，已撤销输出（温箱回常温、电源归零、负载关闭）。");
+                    if (Send(cab, DeviceCategory.TemperatureChamber, "STOP", null, "温箱停止"))
+                    {
+                        _tempEnabled.Remove(cab);
+                        _outTemp[cab] = 25.0;
+                        Logger.Info("库位 " + letter + " 无运行通道，温箱已停止（回常温）。");
+                    }
                 }
             }
+
+            // 电源按分组
+            foreach (var kv in powerGroups)
+            {
+                var key = kv.Key;
+                var g = kv.Value;
+                double prevV, prevC;
+                if (!_outVolt.TryGetValue(key, out prevV) || Math.Abs(g.Volt - prevV) > 0.001)
+                {
+                    if (SendDevice(g.Device, g.ChannelKey, "SETVOLTAGE", g.Volt.ToString("0.00", CultureInfo.InvariantCulture), "电压"))
+                    {
+                        _outVolt[key] = g.Volt;
+                    }
+                }
+                if (!_outCurr.TryGetValue(key, out prevC) || Math.Abs(g.Curr - prevC) > 0.001)
+                {
+                    if (SendDevice(g.Device, g.ChannelKey, "SETCURRENT", g.Curr.ToString("0.00", CultureInfo.InvariantCulture), "电流"))
+                    {
+                        _outCurr[key] = g.Curr;
+                    }
+                }
+            }
+
+            // 已无运行通道的电源回路：电压/电流归零（成功后清理缓存）
+            var stalePower = new List<string>();
+            foreach (var kv in _outVolt) if (!powerGroups.ContainsKey(kv.Key)) stalePower.Add(kv.Key);
+            foreach (var kv in _outCurr) if (!powerGroups.ContainsKey(kv.Key) && !stalePower.Contains(kv.Key)) stalePower.Add(kv.Key);
+            foreach (var key in stalePower)
+            {
+                double v, c;
+                _outVolt.TryGetValue(key, out v);
+                _outCurr.TryGetValue(key, out c);
+                IDevice dev;
+                if (!_outPowerMeta.TryGetValue(key, out dev) || dev == null)
+                {
+                    _outVolt.Remove(key);
+                    _outCurr.Remove(key);
+                    continue;
+                }
+                var route = RouteOf(key);
+                var cleared = true;
+                if (Math.Abs(v) > 0.001)
+                {
+                    if (SendDevice(dev, route, "SETVOLTAGE", "0", "电压归零")) _outVolt[key] = 0;
+                    else cleared = false;
+                }
+                if (cleared && Math.Abs(c) > 0.001)
+                {
+                    if (SendDevice(dev, route, "SETCURRENT", "0", "电流归零")) _outCurr[key] = 0;
+                    else cleared = false;
+                }
+                if (cleared)
+                {
+                    _outVolt.Remove(key);
+                    _outCurr.Remove(key);
+                    _outPowerMeta.Remove(key);
+                    Logger.Info("设备 " + dev.Name + " 无运行通道，输出电压/电流已归零。");
+                }
+            }
+
+            // 电子负载按分组
+            foreach (var kv in loadGroups)
+            {
+                var key = kv.Key;
+                var g = kv.Value;
+                bool prev;
+                if (!_outLoad.TryGetValue(key, out prev)) prev = false;
+                if (prev != g.Load)
+                {
+                    if (SendDevice(g.Device, g.ChannelKey, g.Load ? "ON" : "OFF", null, "电子负载"))
+                    {
+                        _outLoad[key] = g.Load;
+                    }
+                }
+            }
+
+            // 已无运行通道的负载回路：关闭
+            var staleLoad = new List<string>();
+            foreach (var kv in _outLoad) if (kv.Value && !loadGroups.ContainsKey(kv.Key)) staleLoad.Add(kv.Key);
+            foreach (var key in staleLoad)
+            {
+                IDevice dev;
+                if (!_outLoadMeta.TryGetValue(key, out dev) || dev == null)
+                {
+                    _outLoad[key] = false;
+                    continue;
+                }
+                if (SendDevice(dev, RouteOf(key), "OFF", null, "电子负载关闭"))
+                {
+                    _outLoad[key] = false;
+                    Logger.Info("设备 " + dev.Name + " 无运行通道，电子负载已关闭。");
+                }
+            }
+        }
+
+        private static string GroupKey(IDevice device, string scope)
+        {
+            return device.ConfigId.ToString(CultureInfo.InvariantCulture) + "|" + (scope ?? string.Empty);
+        }
+
+        private static string RouteOf(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return string.Empty;
+            var idx = key.IndexOf('|');
+            return idx < 0 ? string.Empty : key.Substring(idx + 1);
         }
 
         private IDevice PickDevice(DeviceCategory category, int cabinetIndex)
@@ -636,30 +780,137 @@ namespace XXT.Application
             return list[cabinetIndex % list.Count];
         }
 
+        /// <summary>
+        /// 按通道选择电源/负载：优先使用 Parameters 中显式绑定该通道（channels / channelMap / channel）的设备
+        /// （支持一个库位多台电源、每通道独立电源或一台多路电源对应多个通道）；否则沿用按库位取模的共享设备规则。
+        /// </summary>
+        private IDevice PickDeviceForChannel(DeviceCategory category, ChannelRuntime c)
+        {
+            var list = _devices.DevicesOf(category);
+            if (list.Count == 0) return null;
+            foreach (var d in list)
+            {
+                if (DeviceBindsChannel(d, c.Name)) return d;
+            }
+            return list[c.CabinetIndex % list.Count];
+        }
+
+        private static bool DeviceBindsChannel(IDevice device, string channelName)
+        {
+            if (device == null || string.IsNullOrEmpty(channelName)) return false;
+            var raw = device.Parameters;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            if (raw.IndexOf("channels", StringComparison.OrdinalIgnoreCase) < 0
+                && raw.IndexOf("channelMap", StringComparison.OrdinalIgnoreCase) < 0
+                && raw.IndexOf("channel", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            try
+            {
+                var jo = JObject.Parse(raw);
+                var arr = jo["channels"] as JArray;
+                if (arr != null)
+                {
+                    foreach (var t in arr)
+                    {
+                        if (string.Equals(t.ToString(), channelName, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+                var map = jo["channelMap"] as JObject;
+                if (map != null && map[channelName] != null) return true;
+                var single = jo["channel"];
+                if (single != null && string.Equals(single.ToString(), channelName, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            catch { }
+            return false;
+        }
+
         private bool HasDevice(DeviceCategory category, int cabinetIndex)
         {
             var device = PickDevice(category, cabinetIndex);
             return device != null && device.State != DeviceState.Fault;
         }
 
-        private void Send(int cabinetIndex, DeviceCategory category, string command, string args, string what)
+        private bool Send(int cabinetIndex, DeviceCategory category, string command, string args, string what)
         {
             var device = PickDevice(category, cabinetIndex);
             if (device == null)
             {
-                if (!_settings.Simulation) Logger.Warn("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 未配置 " + DisplayNames.Of(category) + " 设备，" + what + "指令未下发。");
-                return;
-            }
-            string message;
-            var ok = device.Execute(command, args, out message);
-            if (!ok)
-            {
-                Logger.Warn("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " " + device.Name + " 下发 " + command + " 失败: " + message);
                 if (!_settings.Simulation)
                 {
-                    try { _alarms.Raise(AlarmLevel.Warning, "库位 " + SettingsService.CabinetLetter(cabinetIndex), device.Name + " 指令 " + command + " 执行失败: " + message); } catch { }
+                    Logger.Warn("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 未配置 " + DisplayNames.Of(category) + " 设备，" + what + "指令未下发。");
+                }
+                // 仿真模式未配置设备时按成功处理，避免每拍重复重试
+                return _settings.Simulation;
+            }
+            return SendDevice(device, null, command, args, what);
+        }
+
+        /// <summary>设备指令可靠层：失败重试（DeviceRetryCount）+ 电源设定回读校验（支持回读的设备）。</summary>
+        private bool SendDevice(IDevice device, string channelKey, string command, string args, string what)
+        {
+            if (device == null) return false;
+            var retries = Math.Max(0, _settings.GetInt("DeviceRetryCount", 2));
+            string message = null;
+            var ok = false;
+            for (var attempt = 0; attempt <= retries && !ok; attempt++)
+            {
+                message = null;
+                ok = string.IsNullOrEmpty(channelKey)
+                    ? device.Execute(command, args, out message)
+                    : device.ExecuteForChannel(channelKey, command, args, out message);
+            }
+            if (!ok)
+            {
+                Logger.Warn("设备 " + device.Name + " 下发 " + command + " " + (args ?? string.Empty) + " 失败（重试 " + retries + " 次）: " + message);
+                if (!_settings.Simulation)
+                {
+                    try { _alarms.Raise(AlarmLevel.Warning, "设备通讯", device.Name + " 指令 " + command + " 执行失败: " + message); } catch { }
+                }
+                return false;
+            }
+            // 电源设定回读校验（如驱动支持 Readback：仿真电源 / SCPI 电源）
+            if (device.Category == DeviceCategory.DcPower && (command == "SETVOLTAGE" || command == "SETCURRENT"))
+            {
+                string payload;
+                try
+                {
+                    if (device.Readback(channelKey, out payload))
+                    {
+                        double rb, target;
+                        if (TryParseReadback(payload, command == "SETVOLTAGE" ? "V" : "I", out rb) &&
+                            double.TryParse(args, NumberStyles.Float, CultureInfo.InvariantCulture, out target))
+                        {
+                            double tol;
+                            if (!double.TryParse(_settings.Get("PowerReadbackTolerance", "0.25"), NumberStyles.Float, CultureInfo.InvariantCulture, out tol)) tol = 0.25;
+                            if (Math.Abs(rb - target) > tol)
+                            {
+                                Logger.Warn("设备 " + device.Name + " " + command + " 回读不符：目标 " + args + "，回读 " + rb.ToString("0.00", CultureInfo.InvariantCulture) + "（" + payload + "）");
+                                return false;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn("设备 " + device.Name + " 回读异常: " + ex.Message);
+                    return false;
                 }
             }
+            return true;
+        }
+
+        private static bool TryParseReadback(string payload, string field, out double value)
+        {
+            value = 0;
+            if (string.IsNullOrEmpty(payload)) return false;
+            foreach (var part in payload.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = part.Split('=');
+                if (kv.Length == 2 && string.Equals(kv[0].Trim(), field, StringComparison.OrdinalIgnoreCase))
+                {
+                    return double.TryParse(kv[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+                }
+            }
+            return false;
         }
 
         private bool TryReadChamberTemp(ChannelRuntime c, out double temperature, out string error)
@@ -863,6 +1114,49 @@ namespace XXT.Application
                 StartInternal(c, cleanSn, recipe, fromScan ? "扫码上料，开始老化" : "手动开始老化", operatorName, workOrder);
                 LastStartError = null;
                 return true;
+            }
+        }
+
+        /// <summary>启动指定库位内所有「已扫码上料（有条码）」的通道（库位启动按钮）。</summary>
+        public bool StartCabinet(int cabinetIndex, long recipeId, string operatorName, out int startedCount, out string error)
+        {
+            startedCount = 0;
+            error = null;
+            if (cabinetIndex < 0 || cabinetIndex >= CabinetCount || _channels == null)
+            {
+                error = "库位不存在";
+                return false;
+            }
+            lock (_tickLock)
+            {
+                if (_recipeRepo.GetById(recipeId) == null)
+                {
+                    error = "配方不存在";
+                    return false;
+                }
+                var letter = SettingsService.CabinetLetter(cabinetIndex);
+                var candidates = new List<ChannelRuntime>();
+                foreach (var c in _channels)
+                {
+                    if (c.CabinetIndex == cabinetIndex && c.State == ChannelState.Ready && !string.IsNullOrEmpty(c.Sn)) candidates.Add(c);
+                }
+                if (candidates.Count == 0)
+                {
+                    error = "库位 " + letter + " 当前没有已上料（有条码）的通道，请先扫码上料。";
+                    return false;
+                }
+                foreach (var c in candidates)
+                {
+                    if (StartChannel(c.Index, null, recipeId, operatorName)) startedCount++;
+                    else if (error == null) error = "通道 " + c.Name + " 启动失败：" + (LastStartError ?? "未知原因");
+                }
+                if (startedCount > 0)
+                {
+                    Logger.Info("库位 " + letter + " 一键启动：已启动 " + startedCount + " / " + candidates.Count + " 个有条码通道。");
+                    return true;
+                }
+                if (error == null) error = "库位 " + letter + " 启动失败。";
+                return false;
             }
         }
 
@@ -1120,9 +1414,13 @@ namespace XXT.Application
         private ChannelSnapshot BuildChannelSnapshot(ChannelRuntime c)
         {
             var stepText = string.Empty;
-            if (c.State == ChannelState.Running && c.Steps != null && c.Steps.Count > 0)
+            if (c.State == ChannelState.Running && !c.PowerStarting && c.Steps != null && c.Steps.Count > 0)
             {
                 stepText = "步骤 " + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName;
+            }
+            else if (c.State == ChannelState.Running && c.PowerStarting)
+            {
+                stepText = "正在启动";
             }
             return new ChannelSnapshot
             {
@@ -1135,7 +1433,8 @@ namespace XXT.Application
                 PositionCode = SlotCodeParser.FormatPosition(c.Index, _slotRows, _slotCols),
                 SlotText = "第 " + (c.Row + 1) + " 行 第 " + (c.Col + 1) + " 列",
                 State = c.State,
-                StateText = DisplayNames.Of(c.State),
+                StateText = c.PowerStarting ? "正在启动" : DisplayNames.Of(c.State),
+                PowerStarting = c.PowerStarting,
                 Sn = c.Sn ?? string.Empty,
                 RecipeName = c.RecipeName ?? string.Empty,
                 Model = c.Model ?? string.Empty,
@@ -1205,7 +1504,8 @@ namespace XXT.Application
                         }
                         else if (c.State == ChannelState.Running)
                         {
-                            if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
+                            if (c.PowerStarting) status = "待启动";
+                            else if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
                             else if (s.Index == c.StepIndex) status = "进行中";
                         }
                         detail.Steps.Add(new ChannelStepInfo
@@ -1236,8 +1536,59 @@ namespace XXT.Application
                     }
                     catch { }
                 }
+                detail.CanSignals = CollectCanSignals(c);
+                try
+                {
+                    var canDevices = _devices.DevicesOf(DeviceCategory.CanBus);
+                    if (canDevices.Count > 0)
+                    {
+                        detail.CanStatusText = string.Join(" / ", canDevices.Select(d => d.Name + "（" + DisplayNames.Of(d.State) + "）"));
+                    }
+                    else
+                    {
+                        detail.CanStatusText = _settings.Simulation ? "未配置 CAN 设备（使用仿真回读）" : "未配置 CAN 设备";
+                    }
+                }
+                catch { detail.CanStatusText = string.Empty; }
                 return detail;
             }
+        }
+
+        /// <summary>汇总该通道的 CAN 产品回读数据：优先取真实/仿真 CAN 设备的解码信号；未配置设备且为仿真模式时生成仿真数据。</summary>
+        private IList<CanSignalValue> CollectCanSignals(ChannelRuntime c)
+        {
+            var result = new List<CanSignalValue>();
+            try
+            {
+                var canDevices = _devices.DevicesOf(DeviceCategory.CanBus);
+                foreach (var d in canDevices)
+                {
+                    var dev = d as CanBusDevice;
+                    if (dev == null || dev.State == DeviceState.Offline) continue;
+                    var list = dev.GetChannelSignals(c.Name, c.Index, c.CurrentTemp);
+                    if (list == null || list.Count == 0) continue;
+                    foreach (var item in list)
+                    {
+                        if (result.Count >= 24) break;
+                        result.Add(item);
+                    }
+                    if (result.Count > 0) break;
+                }
+                if (result.Count == 0 && _settings.Simulation)
+                {
+                    var sim = CanSimulation.CreateSignals(c.Name, c.Index, c.CurrentTemp);
+                    foreach (var item in sim)
+                    {
+                        if (result.Count >= 24) break;
+                        result.Add(item);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("读取 CAN 回读数据失败: " + ex.Message);
+            }
+            return result;
         }
 
         /// <summary>不推进流程，直接获取当前时刻的引擎快照（界面刷新/扫码窗口用）。</summary>
@@ -1357,6 +1708,9 @@ namespace XXT.Application
             public int StepIndex;
             public string StepName = string.Empty;
             public DateTime? EndTime;
+            /// <summary>正在上电启动：输出就绪前不计时（界面显示"正在启动"）。</summary>
+            public bool PowerStarting;
+            public int PowerStartTicksLeft;
             public readonly List<double> History = new List<double>();
             public readonly List<DateTime> HistoryTimes = new List<DateTime>();
         }

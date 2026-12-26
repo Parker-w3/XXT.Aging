@@ -113,6 +113,7 @@ namespace XXT.Device
         private readonly Random _rnd;
         private double _voltage = 24.0;
         private double _current = 2.0;
+        private bool _on = true;
 
         public SimPowerSupply(DeviceConfig config) : base(config)
         {
@@ -152,7 +153,22 @@ namespace XXT.Device
                 message = cmd == "SETVOLTAGE" ? "电压设定为 " + _voltage.ToString("0.0") + "V" : "电流设定为 " + _current.ToString("0.0") + "A";
                 return true;
             }
+            if (cmd == "ON") { _on = true; message = "电源输出已开启（仿真）"; return true; }
+            if (cmd == "OFF") { _on = false; message = "电源输出已关闭（仿真）"; return true; }
+            if (cmd == "READBACK")
+            {
+                string payload;
+                if (!Readback(null, out payload)) { message = "回读失败"; return false; }
+                message = payload;
+                return true;
+            }
             return base.OnExecute(command, args, out message);
+        }
+
+        public override bool Readback(string channelKey, out string payload)
+        {
+            payload = "V=" + _voltage.ToString("0.00", CultureInfo.InvariantCulture) + ";I=" + _current.ToString("0.00", CultureInfo.InvariantCulture) + ";OUT=" + (_on ? "1" : "0");
+            return true;
         }
     }
 

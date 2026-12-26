@@ -175,6 +175,7 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
             devices.Save(new DeviceConfig { Name = "直流电源 1#", Category = DeviceCategory.DcPower, DriverType = "SimPowerSupply", Address = "COM5:9600", Enabled = true, Simulated = true, Remark = "供电" });
             devices.Save(new DeviceConfig { Name = "电子负载 1#", Category = DeviceCategory.ElectronicLoad, DriverType = "SimElectronicLoad", Address = "COM6:9600", Enabled = true, Simulated = true, Remark = "拉载" });
             devices.Save(new DeviceConfig { Name = "IO 采集模块", Category = DeviceCategory.IoModule, DriverType = "SimIo", Address = "192.168.1.20", Enabled = true, Simulated = true, Remark = "门磁/指示灯" });
+            devices.Save(new DeviceConfig { Name = "CAN 总线 1#（仿真）", Category = DeviceCategory.CanBus, DriverType = "CanSim", Address = "virtual", Enabled = true, Simulated = true, Remark = "产品 CAN 回读（仿真）" });
             devices.Save(new DeviceConfig
             {
                 Name = "温箱 3#（Modbus TCP 示例）",

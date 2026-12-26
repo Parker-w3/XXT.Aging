@@ -114,20 +114,11 @@ namespace XXT.UI
             // 通道名
             var name = d == null ? "--" : d.Name;
             var nameSize = large ? 13f : 11.5f;
-            float nameWidth;
+            // 通道卡片上只显示通道号（如 A1），不显示库位 A/B，避免通道多时界面繁杂
             using (var nameFont = Theme.Font(nameSize, FontStyle.Bold))
             using (var nameBrush = new SolidBrush(Theme.Text))
             {
                 g.DrawString(name, nameFont, nameBrush, pad - 1, 10);
-                nameWidth = g.MeasureString(name, nameFont).Width;
-            }
-            if (d != null && !string.IsNullOrEmpty(d.Cabinet))
-            {
-                using (var cabFont = Theme.Font(large ? 8.6f : 8f))
-                using (var cabBrush = new SolidBrush(Theme.Muted))
-                {
-                    g.DrawString(d.Cabinet, cabFont, cabBrush, pad + nameWidth + 4, large ? 18 : 17);
-                }
             }
 
             // 状态指示（方块 LED + 文本，右对齐）

@@ -44,6 +44,8 @@ namespace XXT.Application
         public string WorkOrder { get; set; }
         /// <summary>该通道最近一段时间的温度采样（用于卡片迷你趋势图）。</summary>
         public List<double> History { get; set; }
+        /// <summary>正在上电启动（尚未到位，工艺计时未开始）。</summary>
+        public bool PowerStarting { get; set; }
     }
 
     public class TrendPoint
@@ -75,6 +77,7 @@ namespace XXT.Application
             Points = new List<TrendPoint>();
             Steps = new List<ChannelStepInfo>();
             Records = new List<TestRecord>();
+            CanSignals = new List<CanSignalValue>();
         }
 
         public ChannelSnapshot Channel { get; set; }
@@ -99,6 +102,10 @@ namespace XXT.Application
         public IList<TrendPoint> Points { get; set; }
         public IList<ChannelStepInfo> Steps { get; set; }
         public IList<TestRecord> Records { get; set; }
+        /// <summary>产品通过 CAN 总线回读的数据（通道双击详情展示）。</summary>
+        public IList<CanSignalValue> CanSignals { get; set; }
+        /// <summary>CAN 设备/通信状态描述（未配置、仿真、已连接等）。</summary>
+        public string CanStatusText { get; set; }
     }
 
     public class EngineSnapshot
