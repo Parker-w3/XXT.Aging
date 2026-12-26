@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using XXT.Domain;
@@ -105,8 +105,8 @@ namespace XXT.Application
             }
         }
 
-        /// <summary>构造 MES 调用上下文，供各协议客户端使用。</summary>
-        public MesContext BuildMesContext(string userName = null)
+        /// <summary>构造 MES 调用上下文，供各协议客户端使用；接口路径均可通过系统参数覆盖以适配不同客户 MES。</summary>
+        public MesContext BuildMesContext(string userName = null, string stage = null)
         {
             var ctx = new MesContext
             {
@@ -116,10 +116,25 @@ namespace XXT.Application
                 UserName = userName ?? Get("MesUser", "xxt"),
                 Password = Get("MesPassword", string.Empty),
                 Factory = Get("MesFactory", "F01"),
-                Station = Get("MesStation", "AGING-01")
+                Station = Get("MesStation", "AGING-01"),
+                Stage = stage ?? string.Empty
             };
-            ctx.Parameters["SnCheckPath"] = Get("MesSnCheckPath", "/api/aging/checkSn");
+            ApplyMesPath(ctx, "TokenPath", "MesTokenPath", "/api/auth/token");
+            ApplyMesPath(ctx, "SnCheckPath", "MesSnCheckPath", "/api/aging/checkSn");
+            ApplyMesPath(ctx, "WorkOrderPath", "MesWorkOrderPath", "/api/aging/workOrder");
+            ApplyMesPath(ctx, "PreviousProcessPath", "MesPreviousProcessPath", "/api/aging/checkPreviousProcess");
+            ApplyMesPath(ctx, "UploadDataPath", "MesUploadDataPath", "/api/aging/testData");
+            ApplyMesPath(ctx, "UploadFilePath", "MesUploadFilePath", "/api/aging/testFile");
+            ApplyMesPath(ctx, "PassStationPath", "MesPassStationPath", "/api/aging/completePassStation");
+            ApplyMesPath(ctx, "UserCertPath", "MesUserCertPath", "/api/aging/userCertification");
+            ApplyMesPath(ctx, "MultiPlatePath", "MesMultiPlatePath", "/api/aging/multiPlateSn");
             return ctx;
+        }
+
+        private void ApplyMesPath(MesContext ctx, string key, string settingKey, string defaultValue)
+        {
+            var value = (Get(settingKey, string.Empty) ?? string.Empty).Trim();
+            ctx.Parameters[key] = value.Length == 0 ? defaultValue : value;
         }
     }
 }

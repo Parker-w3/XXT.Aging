@@ -61,14 +61,7 @@ namespace XXT.UI.Dialogs
                 if (e.KeyCode != Keys.Enter) return;
                 e.SuppressKeyPress = true;
                 e.Handled = true;
-                SubmitPosition();
-            };
-            _txtProduct.Box.KeyDown += delegate(object s, KeyEventArgs e)
-            {
-                if (e.KeyCode != Keys.Enter) return;
-                e.SuppressKeyPress = true;
-                e.Handled = true;
-                SubmitProduct();
+                SubmitScan();
             };
             uILabel1.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e); };
             KeyDown += delegate(object s, KeyEventArgs e)
@@ -119,44 +112,19 @@ namespace XXT.UI.Dialogs
             FocusPosition();
         }
 
-        private void SubmitPosition()
+        /// <summary>
+        /// 单扫码框连续提交：未确认位置时按位置码处理，已确认位置时按产品码处理；
+        /// 每次提交后输入框清空并保持焦点，可一直扫“位置码 → 产品码 → 位置码…”，无需切换输入框。
+        /// </summary>
+        private void SubmitScan()
         {
-            if (_scan.WaitingForProduct) return;
-            var code = _txtPosition.Value;
-            if (code.Length == 0) { FocusPosition(); return; }
+            var value = _txtPosition.Value;
+            if (value.Length == 0) { FocusPosition(); return; }
             string message;
-            var ok = _scan.ScanPosition(code, _operatorName, out message);
+            if (_scan.WaitingForProduct) _scan.ScanProduct(value, _operatorName, out message);
+            else _scan.ScanPosition(value, _operatorName, out message);
             RefreshFromScan();
-            if (ok && _scan.WaitingForProduct) FocusProduct();
-            else
-            {
-                FocusPosition();
-                if (!ok) _txtPosition.Box.SelectAll();
-            }
-        }
-
-        private void SubmitProduct()
-        {
-            if (!_scan.WaitingForProduct)
-            {
-                RefreshFromScan();
-                FocusPosition();
-                return;
-            }
-            var sn = _txtProduct.Value;
-            if (sn.Length == 0) { FocusProduct(); return; }
-            string message;
-            var ok = _scan.ScanProduct(sn, _operatorName, out message);
-            RefreshFromScan();
-            if (_scan.WaitingForProduct)
-            {
-                FocusProduct();
-                if (!ok) _txtProduct.Box.SelectAll();
-            }
-            else
-            {
-                FocusPosition();
-            }
+            FocusPosition();
         }
 
         private void FocusPosition()
@@ -164,13 +132,6 @@ namespace XXT.UI.Dialogs
             if (IsDisposed || !Visible) return;
             _txtPosition.Box.Focus();
             _txtPosition.Box.SelectAll();
-        }
-
-        private void FocusProduct()
-        {
-            if (IsDisposed || !Visible) return;
-            _txtProduct.Box.Focus();
-            _txtProduct.Box.SelectAll();
         }
 
         // ---------------- 刷新 ----------------
@@ -197,32 +158,21 @@ namespace XXT.UI.Dialogs
                 _tabSingle.Active = mode == ScanMode.Single;
                 _tabSequential.Active = mode == ScanMode.Sequential;
 
-                _txtPosition.SetInputEnabled(!waiting);
-                _txtProduct.SetInputEnabled(waiting);
-                if (waiting)
-                {
-                    if (_txtPosition.Value != _scan.PendingCode) _txtPosition.Text = _scan.PendingCode;
-                    _txtProduct.Text = string.Empty;
-                }
-                else
-                {
-                    _txtPosition.Text = string.Empty;
-                    _txtProduct.Text = string.Empty;
-                }
+                // 单输入框始终可用：等待产品码时同一输入框接收产品码
+                _txtPosition.SetInputEnabled(true);
+                _txtPosition.Text = string.Empty;
 
-                _lblModeHelp.Text = "USB 扫码枪（键盘口）扫描后回车自动提交 · F2 重扫位置";
-                _lblPosHint.Text = "库位字母 + 位号：A-01 / A01，或行+列：A101（第 1 行第 1 列）";
-                if (waiting)
-                {
-                    _lblProdHint.Text = mode == ScanMode.Sequential ? "连续扫描产品码，自动顺延到下一位" : "位置已确认，请扫描产品码";
-                    _lblProdHint.ForeColor = Theme.Primary;
-                }
-                else
-                {
-                    _lblProdHint.Text = "先完成位置码确认后自动启用";
-                    _lblProdHint.ForeColor = Theme.Muted;
-                }
-                _lblTargetHint.Text = waiting ? "待上料位置：" + _scan.TargetText : "待上料位置：—";
+                _lblModeHelp.Text = "扫码枪回车提交 · 单框连续扫描 · F2 重置位置";
+                uILabel3.Text = waiting ? "② 扫描产品码" : "① 扫描位置码";
+                uILabel3.ForeColor = waiting ? Theme.Primary : Theme.Text;
+                _lblPosHint.Text = waiting
+                    ? (mode == ScanMode.Sequential ? "连续扫描产品码，自动顺延到下一位；扫完可 F2 重置位置" : "位置已确认，请扫描产品码；将按 MES 配置校验是否本站产品")
+                    : "请扫描位置码：库位字母+位号 A-01/A01，或行列 A101";
+                _lblPosHint.ForeColor = waiting ? Theme.Primary : Theme.Muted;
+                _lblTargetHint.Text = waiting
+                    ? "待上料位置：" + _scan.TargetText + "（已扫位置码 " + _scan.PendingCode + "）"
+                    : "待上料位置：—";
+                uILabel5.Text = "单框连续扫描：位置码 → 产品码 → 位置码… F2 重置待上料位置";
 
                 var tone = !_scan.LastSuccess ? 2 : (waiting ? 1 : 0);
                 var title = !_scan.LastSuccess ? "操作未完成" : (waiting ? (mode == ScanMode.Sequential ? "连续顺延上料中 · 等待产品码" : "位置已确认 · 等待产品码") : "等待扫描位置码");

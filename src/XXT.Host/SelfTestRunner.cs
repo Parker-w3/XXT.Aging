@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -220,6 +220,101 @@ namespace XXT.Host
 
             // 12. 产品数据 CSV 采集、路径配置、文件查看与解析
             RunCsvDataTests(services, recipeId);
+
+            // 13. MES 场景：扫码校验/启动沿用/完成后上传与过站/触发逻辑说明/异常策略
+            RunMesWorkflowTests(services, recipeId);
+        }
+
+        private static void RunMesWorkflowTests(AppServices services, long recipeId)
+        {
+            var settings = services.Settings;
+            var scan = services.Scan;
+            var engine = services.Engine;
+            settings.Set("AutoDemo", "false");
+            settings.Set("CabinetCount", "2");
+            settings.Set("SlotRows", "2");
+            settings.Set("SlotCols", "2");
+            engine.ReloadLayout();
+            for (var i = 0; i < engine.ChannelCount; i++) engine.ResetChannel(i);
+            settings.Set("MesMode", "Simulated");
+            settings.Set("MesBaseUrl", "http://127.0.0.1:8080");
+            settings.Set("MesCheckOnScan", "true");
+            settings.Set("MesCheckOnStart", "false");
+            settings.Set("MesFetchWorkOrder", "true");
+            settings.Set("MesAutoUpload", "true");
+            settings.Set("MesPassStation", "true");
+            settings.Set("MesUploadFile", "true");
+            settings.Set("MesCheckPrevious", "true");
+            settings.Set("MesCheckUser", "false");
+            settings.Set("MesBlockOnError", "false");
+            services.Mes.ClearLog();
+
+            // 13.1 扫码上料即校验（CheckSn + 前工序），返回并写入工单；启动已扫码产品沿用结果不重复校验
+            scan.SetMode(ScanMode.Single);
+            string msg;
+            var p1 = scan.ScanPosition("A-01", "admin", out msg);
+            var prod = scan.ScanProduct("MES_CHK_0001", "admin", out msg);
+            var ch0 = engine.GetChannelDetail(0).Channel;
+            var scanCheck = services.Mes.CallLog.Any(x => x.Stage == "扫码校验" && x.Action == "CheckSn" && x.Success);
+            var scanPrev = services.Mes.CallLog.Any(x => x.Stage == "扫码校验" && x.Action == "CheckPreviousProcess" && x.Success);
+            var workOrder = ch0.WorkOrder ?? string.Empty;
+            var logCountBeforeStart = services.Mes.CallLog.Count;
+            var started = engine.StartChannel(0, null, recipeId, "admin");
+            var firstNewEntries = new List<MesCallEntry>();
+            var logNow = services.Mes.CallLog;
+            var delta = logNow.Count - logCountBeforeStart;
+            for (var i = 0; i < delta && i < logNow.Count; i++) firstNewEntries.Add(logNow[i]);
+            var reused = started && !firstNewEntries.Exists(x => x.Stage == "启动校验" && x.Action == "CheckSn");
+            Check("MES 扫码校验：上料前 CheckSn+前工序并写入工单，启动沿用结果",
+                p1 && prod && scanCheck && scanPrev && workOrder.Length > 0 && reused,
+                "工单=" + workOrder + "，扫码调用=" + (scanCheck ? "有" : "无") + "，启动重复校验=" + (reused ? "无" : "有"));
+
+            // 13.2 测试完成：上传测试数据 → 过站 → 上传数据文件（优先 CSV）
+            var maxTicks = 80;
+            for (var i = 0; i < maxTicks; i++)
+            {
+                engine.TickOnce();
+                var st = engine.GetChannelDetail(0).Channel.State;
+                if (st == ChannelState.Pass || st == ChannelState.Fail || st == ChannelState.Fault) break;
+            }
+            var logs = services.Mes.CallLog;
+            var upData = logs.Any(x => x.Stage == "完成上传" && x.Action == "UploadTestData" && x.Success);
+            var passSt = logs.Any(x => x.Stage == "完成上传" && x.Action == "CompletePassStation" && x.Success);
+            var upFile = logs.Any(x => x.Stage == "完成上传" && x.Action == "UploadFile" && x.Success);
+            var rec = services.Reports.Query(DateTime.Today, DateTime.Today, "MES_CHK_0001", null).FirstOrDefault();
+            Check("MES 测试完成：上传测试数据、过站确认、上传数据文件",
+                upData && passSt && upFile && rec != null && (rec.Remark ?? string.Empty).Contains("MES已上传"),
+                "上传数据=" + upData + "，过站=" + passSt + "，上传文件=" + upFile + "，备注=" + (rec == null ? "无记录" : rec.Remark));
+
+            // 13.3 触发逻辑说明（界面摘要与记录窗口共用）
+            var flow = services.Mes.DescribeFlow();
+            var flowOk = flow.Contains("扫码上料") && flow.Contains("启动测试") && flow.Contains("测试完成") && flow.Contains("失败策略");
+            var disabledFlow = MesService.DescribeFlow(false, true, false, true, false, true, true, true, true, false);
+            Check("MES 触发逻辑说明：扫码/启动/完成/失败策略与未启用提示",
+                flowOk && disabledFlow.Contains("MES 未启用"),
+                flowOk ? flow.Replace("\n", " | ") : "说明缺少阶段关键字");
+
+            // 13.4 通讯异常策略：阻断模式拦截扫码，放行模式允许上料
+            engine.ResetChannel(0);
+            scan.ResetPending();
+            settings.Set("MesMode", "Rest");
+            settings.Set("MesBaseUrl", "http://127.0.0.1:1");
+            settings.Set("MesBlockOnError", "true");
+            var p2 = scan.ScanPosition("A-02", "admin", out msg);
+            var strictBlocked = !scan.ScanProduct("MES_NET_0001", "admin", out msg);
+            var blockedMsg = msg;
+            var stillIdle = engine.GetChannelDetail(1).Channel.State == ChannelState.Idle;
+            settings.Set("MesBlockOnError", "false");
+            var lenientOk = scan.ScanProduct("MES_NET_0001", "admin", out msg);
+            var nowReady = engine.GetChannelDetail(1).Channel.State == ChannelState.Ready;
+            settings.Set("MesMode", "Simulated");
+            settings.Set("MesBaseUrl", "http://127.0.0.1:8080");
+            settings.Set("MesBlockOnError", "false");
+            engine.ResetChannel(1);
+            scan.ResetPending();
+            Check("MES 通讯异常策略：阻断模式拦截、放行模式继续上料",
+                p2 && strictBlocked && stillIdle && lenientOk && nowReady,
+                "阻断=" + strictBlocked + (blockedMsg.Length > 0 ? "（" + blockedMsg + "）" : string.Empty) + "，放行上料=" + lenientOk);
         }
 
         private static void RunCsvDataTests(AppServices services, long recipeId)

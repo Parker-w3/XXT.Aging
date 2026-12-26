@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -7,6 +7,7 @@ using Sunny.UI;
 using XXT.Application;
 using XXT.Domain;
 using XXT.Infrastructure;
+using XXT.UI.Dialogs;
 using XXT.UI.Forms;
 
 namespace XXT.UI.Pages
@@ -40,6 +41,12 @@ namespace XXT.UI.Pages
             _btnCsvBrowse.Click += delegate { BrowseCsvDir(); };
             uIButton1.Click += delegate { TestMes(); };
             uIButton2.Click += delegate { CleanExpired(); };
+            _btnMesLog.Click += delegate { OpenMesLog(); };
+            foreach (var sw in new[] { _swMesScan, _swMesStart, _swMesCheckPrev, _swMesCheckUser, _swMesWorkOrder, _swMesAutoUpload, _swMesPass, _swMesFile, _swMesLenient })
+            {
+                sw.Click += delegate { UpdateMesFlowPreview(); };
+                sw.MouseUp += delegate { UpdateMesFlowPreview(); };
+            }
         }
 
         private void UpdateLayoutPreview()
@@ -66,7 +73,7 @@ namespace XXT.UI.Pages
         private const int BasicCardH = 100;
         private const int LayoutCardH = 124;
         private const int RuntimeCardH = 134;
-        private const int MesCardH = 228;
+        private const int MesCardH = 346;
         private const int DataCardH = 200;
 
         private void LayoutCards()
@@ -83,23 +90,23 @@ namespace XXT.UI.Pages
                 var rightW = contentW - gap - colW;
                 var rightX = left + colW + gap;
 
-                // 左列：基本设置 / 通道布局 / 运行参数
+                // 左列：基本设置 / 运行参数 / 数据维护
                 var top = 12;
                 var y = top;
                 _cardBasic.SetBounds(left, y, colW, BasicCardH);
                 y += BasicCardH + gap;
-                _cardLayout.SetBounds(left, y, colW, LayoutCardH);
-                y += LayoutCardH + gap;
                 _cardRuntime.SetBounds(left, y, colW, RuntimeCardH);
-                y += RuntimeCardH;
+                y += RuntimeCardH + gap;
+                _cardData.SetBounds(left, y, colW, DataCardH);
+                y += DataCardH;
                 var leftBottom = y;
 
-                // 右列：MES 对接 / 数据维护
+                // 右列：通道布局 / MES 对接
                 y = top;
+                _cardLayout.SetBounds(rightX, y, rightW, LayoutCardH);
+                y += LayoutCardH + gap;
                 _cardMes.SetBounds(rightX, y, rightW, MesCardH);
-                y += MesCardH + gap;
-                _cardData.SetBounds(rightX, y, rightW, DataCardH);
-                y += DataCardH;
+                y += MesCardH;
                 var rightBottom = y;
 
                 var bottom = Math.Max(leftBottom, rightBottom);
@@ -140,7 +147,7 @@ namespace XXT.UI.Pages
 
             // 通道布局：库位数 / 每库位行数 / 每库位列数 + 预览
             {
-                var inner = leftW - pad * 2;
+                var inner = rightW - pad * 2;
                 var y = 54;
                 var comboW = 78;
                 var g = 16;
@@ -170,7 +177,7 @@ namespace XXT.UI.Pages
                 uILabel15.Location = new Point(_txtRefresh.Right + 10, y2 + (fieldH - uILabel15.Height) / 2);
             }
 
-            // MES 对接：模式/地址、AppId/AppSecret、工厂/工位/测试连接、结果、4 个开关
+            // MES 对接：模式/地址、AppId/AppSecret、工厂/工位/测试连接/交互记录、结果、9 个场景开关、触发逻辑摘要
             {
                 var inner = rightW - pad * 2;
                 var y = 54;
@@ -188,24 +195,40 @@ namespace XXT.UI.Pages
                 x = _txtFactory.Right + 18;
                 PlaceInline(uILabel23, _txtMesStation, x, y, 100);
                 uIButton1.SetBounds(_txtMesStation.Right + 16, y, 92, fieldH);
+                _btnMesLog.SetBounds(uIButton1.Right + 8, y, 76, fieldH);
 
                 _lblMesResult.SetBounds(pad, 166, inner, 18);
 
-                var labels = new[] { uILabel24, uILabel25, uILabel26, uILabel27 };
-                var switches = new[] { _swMesAutoUpload, _swMesCheckPrev, _swMesCheckUser, _swMesLenient };
+                var labels = new[]
+                {
+                    uILabelMesScan, uILabelMesStart, uILabel25,
+                    uILabel26, uILabelMesWorkOrder, uILabel24,
+                    uILabelMesPass, uILabelMesFile, uILabel27
+                };
+                var switches = new[]
+                {
+                    _swMesScan, _swMesStart, _swMesCheckPrev,
+                    _swMesCheckUser, _swMesWorkOrder, _swMesAutoUpload,
+                    _swMesPass, _swMesFile, _swMesLenient
+                };
                 var g = 10;
-                var groupW = (inner - g * 3) / 4;
+                var groupW = (inner - g * 2) / 3;
                 for (var i = 0; i < labels.Length; i++)
                 {
-                    var gx = pad + i * (groupW + g);
-                    labels[i].Location = new Point(gx, 192 + (24 - labels[i].Height) / 2);
-                    switches[i].SetBounds(gx + groupW - swW, 192, swW, swH);
+                    var row = i / 3;
+                    var col = i % 3;
+                    var gx = pad + col * (groupW + g);
+                    var gy = 188 + row * 28;
+                    labels[i].Location = new Point(gx, gy + (swH - labels[i].Height) / 2);
+                    switches[i].SetBounds(gx + groupW - swW, gy, swW, swH);
                 }
+                _lblMesFlow.SetBounds(pad, 274, inner, 60);
+                UpdateMesFlowPreview();
             }
 
             // 数据维护：保留天数/清理、采样间隔、CSV 目录/浏览、提示与路径
             {
-                var inner = rightW - pad * 2;
+                var inner = leftW - pad * 2;
                 var y = 54;
                 PlaceInline(uILabel30, _txtRetention, pad, y, 70);
                 uIButton2.SetBounds(_txtRetention.Right + 10, y, 108, fieldH);
@@ -214,8 +237,8 @@ namespace XXT.UI.Pages
                 uILabelCsvIntervalHint.Location = new Point(_txtCsvInterval.Right + 8, y + (fieldH - uILabelCsvIntervalHint.Height) / 2);
 
                 var y2 = 92;
-                PlaceInline(uILabelCsvDir, _txtCsvDir, pad, y2, (rightW - pad - 8 - 72) - (pad + uILabelCsvDir.Width + 8));
-                _btnCsvBrowse.SetBounds(rightW - pad - 72, y2, 72, fieldH);
+                PlaceInline(uILabelCsvDir, _txtCsvDir, pad, y2, (leftW - pad - 8 - 72) - (pad + uILabelCsvDir.Width + 8));
+                _btnCsvBrowse.SetBounds(leftW - pad - 72, y2, 72, fieldH);
 
                 uILabelCsvDirHint.SetBounds(pad, 130, inner, 16);
                 _lblDbPath.SetBounds(pad, 150, inner, 36);
@@ -250,10 +273,16 @@ namespace XXT.UI.Pages
             _txtMesStation.Text = settings.Get("MesStation", "AGING-01");
             _lblMesResult.Text = "尚未测试";
             _lblMesResult.ForeColor = Theme.Muted;
+            _swMesScan.Active = settings.GetBool("MesCheckOnScan", true);
+            _swMesStart.Active = settings.GetBool("MesCheckOnStart", false);
+            _swMesWorkOrder.Active = settings.GetBool("MesFetchWorkOrder", true);
             _swMesAutoUpload.Active = settings.GetBool("MesAutoUpload", true);
+            _swMesPass.Active = settings.GetBool("MesPassStation", true);
+            _swMesFile.Active = settings.GetBool("MesUploadFile", true);
             _swMesCheckPrev.Active = settings.GetBool("MesCheckPrevious", true);
             _swMesCheckUser.Active = settings.GetBool("MesCheckUser", false);
             _swMesLenient.Active = !settings.GetBool("MesBlockOnError", false);
+            UpdateMesFlowPreview();
             _lblDbPath.Text = "数据文件：" + AppPaths.DbFile + "\r\nCSV 目录：" + settings.CsvDirectory;
         }
 
@@ -337,10 +366,16 @@ namespace XXT.UI.Pages
             settings.Set("MesAppSecret", _txtSecret.Text ?? string.Empty);
             settings.Set("MesFactory", (_txtFactory.Text ?? string.Empty).Trim());
             settings.Set("MesStation", (_txtMesStation.Text ?? string.Empty).Trim());
+            settings.Set("MesCheckOnScan", _swMesScan.Active ? "true" : "false");
+            settings.Set("MesCheckOnStart", _swMesStart.Active ? "true" : "false");
+            settings.Set("MesFetchWorkOrder", _swMesWorkOrder.Active ? "true" : "false");
             settings.Set("MesAutoUpload", _swMesAutoUpload.Active ? "true" : "false");
+            settings.Set("MesPassStation", _swMesPass.Active ? "true" : "false");
+            settings.Set("MesUploadFile", _swMesFile.Active ? "true" : "false");
             settings.Set("MesCheckPrevious", _swMesCheckPrev.Active ? "true" : "false");
             settings.Set("MesCheckUser", _swMesCheckUser.Active ? "true" : "false");
             settings.Set("MesBlockOnError", _swMesLenient.Active ? "false" : "true");
+            UpdateMesFlowPreview();
             settings.Set("CabinetCount", newCabinets.ToString(CultureInfo.InvariantCulture));
             settings.Set("SlotRows", newRows.ToString(CultureInfo.InvariantCulture));
             settings.Set("SlotCols", newCols.ToString(CultureInfo.InvariantCulture));
@@ -375,6 +410,30 @@ namespace XXT.UI.Pages
             var ok = _services.Mes.TestConnection(out message);
             _lblMesResult.Text = message;
             _lblMesResult.ForeColor = ok ? Theme.Success : Theme.Danger;
+        }
+
+        private void UpdateMesFlowPreview()
+        {
+            if (_lblMesFlow == null || _swMesScan == null) return;
+            _lblMesFlow.Text = MesService.DescribeFlow(
+                _cmbMesMode.SelectedIndex > 0,
+                _swMesScan.Active,
+                _swMesStart.Active,
+                _swMesCheckPrev.Active,
+                _swMesCheckUser.Active,
+                _swMesWorkOrder.Active,
+                _swMesAutoUpload.Active,
+                _swMesPass.Active,
+                _swMesFile.Active,
+                !_swMesLenient.Active);
+        }
+
+        private void OpenMesLog()
+        {
+            using (var dlg = new MesLogDialog(_services))
+            {
+                dlg.ShowDialog(FindForm());
+            }
         }
 
         private void CleanExpired()

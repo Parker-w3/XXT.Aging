@@ -1,7 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using Newtonsoft.Json.Linq;
 using XXT.Device;
@@ -316,13 +318,16 @@ namespace XXT.Application
             }
             var recipe = _recipeCache[_rnd.Next(_recipeCache.Count)];
             var sn = c.State == ChannelState.Ready && !string.IsNullOrEmpty(c.Sn) ? c.Sn : GenerateSn(c);
-            string workOrder, error;
-            if (!MesPrecheck(sn, "自动", out workOrder, out error))
+            string workOrder = string.Empty, mesModel = string.Empty, error;
+            var reuseScanCheck = c.State == ChannelState.Ready && c.MesVerified && !_settings.GetBool("MesCheckOnStart", false) &&
+                                 string.Equals(c.MesVerifiedSn, sn, StringComparison.OrdinalIgnoreCase);
+            if (!reuseScanCheck && !MesPrecheck(sn, "自动", "启动校验", out workOrder, out mesModel, out error))
             {
                 Logger.Warn("通道 " + c.Name + " 自动启动被拦截: " + error);
                 c.NextActionTick = 20;
                 return;
             }
+            if (reuseScanCheck) workOrder = c.WorkOrder ?? string.Empty;
             StartInternal(c, sn, recipe, "自动开始老化", "自动", workOrder);
         }
 
@@ -434,8 +439,9 @@ namespace XXT.Application
             c.NextActionTick = 8;
             c.Message = pass ? "老化完成，判定良品" : "老化完成，判定不良";
 
-            // 记录最终一行（含完成状态与终值）并关闭文件
+            // 记录最终一行（含完成状态与终值），保留 CSV 路径用于 MES 文件上传后关闭文件
             try { WriteCsvSample(c, now); } catch { }
+            var csvPath = c.CsvFilePath ?? string.Empty;
             CloseCsv(c);
             c.CsvColumns = null;
 
@@ -457,8 +463,8 @@ namespace XXT.Application
                 Remark = "共 " + c.Steps.Count + " 步" + (_settings.Simulation ? " · 仿真压缩 ×" + DemoTimeScale : string.Empty)
             };
 
-            // MES 结果上传（按配置）
-            string mesStatus = TryMesUpload(c, record);
+            // MES 结果上传（按配置：测试数据 / 过站 / 数据文件）
+            string mesStatus = TryMesUpload(c, record, csvPath);
             if (!string.IsNullOrEmpty(mesStatus)) record.Remark += " · " + mesStatus;
 
             try
@@ -564,7 +570,7 @@ namespace XXT.Application
             c.Sn = sn;
             c.Recipe = clone;
             c.RecipeName = clone.Name;
-            c.Model = clone.Model;
+            c.Model = string.IsNullOrEmpty(clone.Model) ? (c.Model ?? string.Empty) : clone.Model;
             c.TargetTemp = clone.TargetTemp;
             c.Tolerance = clone.Tolerance;
             c.Steps = steps;
@@ -610,6 +616,9 @@ namespace XXT.Application
             c.StepIndex = 0;
             c.StepName = string.Empty;
             c.WorkOrder = string.Empty;
+            c.MesVerified = false;
+            c.MesVerifiedSn = string.Empty;
+            c.MesVerifiedBy = string.Empty;
             c.Progress = 0;
             c.ElapsedSeconds = 0;
             c.DurationSeconds = 0;
@@ -1016,16 +1025,17 @@ namespace XXT.Application
 
         // ---------------- MES 对接 ----------------
 
-        private bool MesPrecheck(string sn, string operatorName, out string workOrder, out string error)
+        private bool MesPrecheck(string sn, string operatorName, string stage, out string workOrder, out string model, out string error)
         {
             workOrder = string.Empty;
+            model = string.Empty;
             error = null;
             if (_settings.MesMode == MesMode.Disabled) return true;
             var lenient = !_settings.GetBool("MesBlockOnError", false);
             try
             {
                 var client = _mes.CreateClient();
-                var ctx = _mes.CreateContext(operatorName);
+                var ctx = _mes.CreateContext(operatorName, stage);
 
                 SnCheckResult snResult;
                 string e;
@@ -1036,7 +1046,11 @@ namespace XXT.Application
                         error = "MES 条码校验未通过: " + (snResult.Message ?? "未知原因");
                         return false;
                     }
-                    if (snResult != null) workOrder = snResult.WorkOrder ?? string.Empty;
+                    if (snResult != null)
+                    {
+                        workOrder = snResult.WorkOrder ?? string.Empty;
+                        model = snResult.Model ?? string.Empty;
+                    }
                 }
                 else if (!lenient)
                 {
@@ -1044,6 +1058,22 @@ namespace XXT.Application
                     return false;
                 }
                 else Logger.Warn("[MES] 条码校验通讯异常，按放行策略继续: " + e);
+
+                // 补查工单/机型（尽力而为：CheckSn 未返回工单或机型时调用 GetWorkOrder，失败不阻断已通过条码校验的产品）
+                if (_settings.GetBool("MesFetchWorkOrder", true) && (string.IsNullOrEmpty(workOrder) || string.IsNullOrEmpty(model)))
+                {
+                    WorkOrderInfo order;
+                    string orderError;
+                    if (client.GetWorkOrder(ctx, sn, out order, out orderError) && order != null)
+                    {
+                        if (string.IsNullOrEmpty(workOrder)) workOrder = order.WorkOrder ?? string.Empty;
+                        if (string.IsNullOrEmpty(model)) model = order.Model ?? string.Empty;
+                    }
+                    else if (!string.IsNullOrEmpty(orderError))
+                    {
+                        Logger.Warn("[MES] 补查工单未返回（继续流程）: " + orderError);
+                    }
+                }
 
                 if (_settings.GetBool("MesCheckPrevious", true))
                 {
@@ -1080,6 +1110,7 @@ namespace XXT.Application
                         error = "MES 人员认证失败: " + (e ?? "通讯异常");
                         return false;
                     }
+                    else Logger.Warn("[MES] 人员认证通讯异常，按放行策略继续: " + e);
                 }
                 return true;
             }
@@ -1095,14 +1126,18 @@ namespace XXT.Application
             }
         }
 
-        private string TryMesUpload(ChannelRuntime c, TestRecord record)
+        private string TryMesUpload(ChannelRuntime c, TestRecord record, string csvPath)
         {
             if (_settings.MesMode == MesMode.Disabled) return string.Empty;
-            if (!_settings.GetBool("MesAutoUpload", true)) return string.Empty;
+            var uploadData = _settings.GetBool("MesAutoUpload", true);
+            var passStation = _settings.GetBool("MesPassStation", true);
+            var uploadFile = _settings.GetBool("MesUploadFile", true);
+            if (!uploadData && !passStation && !uploadFile) return string.Empty;
             try
             {
                 var client = _mes.CreateClient();
-                var ctx = _mes.CreateContext(record.Operator);
+                var ctx = _mes.CreateContext(record.Operator, "完成上传");
+                var pass = record.Result == TestResult.Pass;
                 var data = new AgingTestData
                 {
                     Sn = record.Sn,
@@ -1110,45 +1145,80 @@ namespace XXT.Application
                     Model = record.Model,
                     Station = ctx.Station,
                     Operator = record.Operator,
-                    Result = record.Result == TestResult.Pass ? "PASS" : "FAIL",
+                    Result = pass ? "PASS" : "FAIL",
                     StartTime = record.StartTime,
                     EndTime = record.EndTime
                 };
-                data.Items.Add(new AgingTestItem { Name = "平均温度", Value = record.AvgTemp.ToString("0.0"), Unit = "℃", Result = record.Result == TestResult.Pass ? "PASS" : "FAIL" });
-                data.Items.Add(new AgingTestItem { Name = "最高温度", Value = record.MaxTemp.ToString("0.0"), Unit = "℃", Result = record.Result == TestResult.Pass ? "PASS" : "FAIL" });
-                data.Items.Add(new AgingTestItem { Name = "最低温度", Value = record.MinTemp.ToString("0.0"), Unit = "℃", Result = record.Result == TestResult.Pass ? "PASS" : "FAIL" });
+                data.Items.Add(new AgingTestItem { Name = "平均温度", Value = record.AvgTemp.ToString("0.0"), Unit = "℃", Result = pass ? "PASS" : "FAIL" });
+                data.Items.Add(new AgingTestItem { Name = "最高温度", Value = record.MaxTemp.ToString("0.0"), Unit = "℃", Result = pass ? "PASS" : "FAIL" });
+                data.Items.Add(new AgingTestItem { Name = "最低温度", Value = record.MinTemp.ToString("0.0"), Unit = "℃", Result = pass ? "PASS" : "FAIL" });
                 data.Items.Add(new AgingTestItem { Name = "老化时长", Value = record.DurationMinutes.ToString(), Unit = "min", Result = "PASS" });
 
-                string error;
-                var uploaded = client.UploadTestData(ctx, data, out error);
-                if (!uploaded)
+                var failures = new List<string>();
+                if (uploadData)
                 {
-                    Logger.Warn("通道 " + c.Name + " MES 数据上传失败: " + error);
-                    try { _alarms.Raise(AlarmLevel.Warning, "MES", "通道 " + c.Name + " 条码 " + record.Sn + " 测试数据上传失败: " + error); } catch { }
-                    return "MES上传失败";
+                    string error;
+                    if (!client.UploadTestData(ctx, data, out error))
+                    {
+                        var detail = "通道 " + c.Name + " 条码 " + record.Sn + " 测试数据上传失败: " + (error ?? "未知错误");
+                        failures.Add("测试数据上传失败");
+                        Logger.Warn("[MES] " + detail);
+                        try { _alarms.Raise(AlarmLevel.Warning, "MES", detail); } catch { }
+                    }
                 }
-                if (!string.IsNullOrEmpty(c.WorkOrder))
+                if (passStation && !string.IsNullOrEmpty(c.WorkOrder))
                 {
+                    string error;
                     PassStationResult passResult;
-                    if (client.CompletePassStation(ctx, record.Sn, c.WorkOrder, out passResult, out error))
+                    if (client.CompletePassStation(ctx, record.Sn, c.WorkOrder, out passResult, out error) &&
+                        (passResult == null || passResult.Success))
                     {
                         Logger.Info("[MES] 通道 " + c.Name + " 已调用过站接口: " + record.Sn + " / " + c.WorkOrder);
                     }
                     else
                     {
-                        Logger.Warn("通道 " + c.Name + " MES 过站失败: " + error);
-                        return "MES上传成功/过站失败";
+                        var detail = "通道 " + c.Name + " 条码 " + record.Sn + " MES 过站失败: " + (error ?? ((passResult == null ? null : passResult.Message) ?? "未知错误"));
+                        failures.Add("过站失败");
+                        Logger.Warn("[MES] " + detail);
+                        try { _alarms.Raise(AlarmLevel.Warning, "MES", detail); } catch { }
                     }
                 }
-                // 同时按旧协议上传一份测试文件（便于客户 MES 归档）
-                var bytes = System.Text.Encoding.UTF8.GetBytes("SN=" + record.Sn + ",Result=" + data.Result + ",AvgTemp=" + record.AvgTemp.ToString("0.0"));
-                string fileError;
-                client.UploadFile(ctx, new UploadFileInfo { Sn = record.Sn, WorkOrder = c.WorkOrder ?? string.Empty, FileName = record.Sn + "_aging.txt", Content = bytes, Result = data.Result }, out fileError);
-                return "MES已上传";
+                if (uploadFile)
+                {
+                    string error;
+                    string fileName = record.Sn + "_aging.txt";
+                    byte[] bytes = null;
+                    if (!string.IsNullOrEmpty(csvPath) && File.Exists(csvPath))
+                    {
+                        try
+                        {
+                            bytes = File.ReadAllBytes(csvPath);
+                            fileName = Path.GetFileName(csvPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warn("[MES] 读取产品 CSV 失败，改上传摘要文件: " + ex.Message);
+                        }
+                    }
+                    if (bytes == null)
+                    {
+                        bytes = Encoding.UTF8.GetBytes("SN=" + record.Sn + ",Result=" + data.Result + ",AvgTemp=" + record.AvgTemp.ToString("0.0"));
+                    }
+                    if (!client.UploadFile(ctx, new UploadFileInfo { Sn = record.Sn, WorkOrder = c.WorkOrder ?? string.Empty, FileName = fileName, Content = bytes, Result = data.Result }, out error))
+                    {
+                        var detail = "通道 " + c.Name + " 条码 " + record.Sn + " MES 文件上传失败: " + (error ?? "未知错误");
+                        failures.Add("文件上传失败");
+                        Logger.Warn("[MES] " + detail);
+                        try { _alarms.Raise(AlarmLevel.Warning, "MES", detail); } catch { }
+                    }
+                }
+                if (failures.Count == 0) return "MES已上传";
+                return "MES上传失败(" + string.Join("、", failures.ToArray()) + ")";
             }
             catch (Exception ex)
             {
                 Logger.Warn("通道 " + c.Name + " MES 上传异常: " + ex.Message);
+                try { _alarms.Raise(AlarmLevel.Warning, "MES", "通道 " + c.Name + " 条码 " + record.Sn + " MES 上传异常: " + ex.Message); } catch { }
                 return "MES上传失败";
             }
         }
@@ -1181,13 +1251,23 @@ namespace XXT.Application
                     }
                 }
                 if (cleanSn.Length == 0) cleanSn = GenerateSn(c);
-                string workOrder, error;
-                if (!MesPrecheck(cleanSn, operatorName ?? "操作员", out workOrder, out error))
+                string workOrder = string.Empty, mesModel = string.Empty, error;
+                var op = operatorName ?? "操作员";
+                var reuseScanCheck = fromScan && c.MesVerified &&
+                                     string.Equals(c.MesVerifiedSn, cleanSn, StringComparison.OrdinalIgnoreCase) &&
+                                     string.Equals(c.MesVerifiedBy ?? string.Empty, operatorName ?? string.Empty, StringComparison.OrdinalIgnoreCase) &&
+                                     !_settings.GetBool("MesCheckOnStart", false);
+                if (reuseScanCheck)
+                {
+                    workOrder = c.WorkOrder ?? string.Empty;
+                }
+                else if (!MesPrecheck(cleanSn, op, "启动校验", out workOrder, out mesModel, out error))
                 {
                     LastStartError = error;
                     Logger.Warn("通道 " + c.Name + " 手动启动被拦截: " + error);
                     return false;
                 }
+                if (!string.IsNullOrEmpty(mesModel) && string.IsNullOrEmpty(c.Model)) c.Model = mesModel;
                 StartInternal(c, cleanSn, recipe, fromScan ? "扫码上料，开始老化" : "手动开始老化", operatorName, workOrder);
                 LastStartError = null;
                 return true;
@@ -1291,23 +1371,42 @@ namespace XXT.Application
                         return false;
                     }
                 }
+                // 扫码上料时与 MES 交互：判断条码是否有效/属于本站、前工序与人员资质（按配置），不通过则拦截上料
+                var workOrder = string.Empty;
+                var mesModel = string.Empty;
+                var scanChecked = false;
+                if (_settings.MesMode != MesMode.Disabled && _settings.GetBool("MesCheckOnScan", true))
+                {
+                    string mesError;
+                    if (!MesPrecheck(clean, operatorName ?? "操作员", "扫码校验", out workOrder, out mesModel, out mesError))
+                    {
+                        error = string.IsNullOrEmpty(mesError) ? "MES 校验未通过，不能上料" : mesError;
+                        Logger.Warn("位置 " + c.Name + " 扫码上料被 MES 拦截: " + error);
+                        return false;
+                    }
+                    scanChecked = true;
+                }
                 c.Sn = clean;
                 c.State = ChannelState.Ready;
                 c.Message = "已上料，待启动";
                 c.Recipe = null;
                 c.RecipeName = string.Empty;
-                c.Model = string.Empty;
+                c.Model = string.IsNullOrEmpty(mesModel) ? string.Empty : mesModel;
                 c.Steps = null;
                 c.StepIndex = 0;
                 c.StepName = string.Empty;
-                c.WorkOrder = string.Empty;
+                c.WorkOrder = workOrder ?? string.Empty;
+                c.MesVerified = scanChecked;
+                c.MesVerifiedSn = scanChecked ? clean : string.Empty;
+                c.MesVerifiedBy = scanChecked ? (operatorName ?? string.Empty) : string.Empty;
                 c.Progress = 0;
                 c.ElapsedSeconds = 0;
                 c.DurationSeconds = 0;
                 c.NextActionTick = 4 + _rnd.Next(8);
                 c.History.Clear();
                 c.HistoryTimes.Clear();
-                Logger.Info("位置 " + c.Name + " 扫码上料: " + clean + "（操作员 " + (string.IsNullOrEmpty(operatorName) ? "操作员" : operatorName) + "）");
+                Logger.Info("位置 " + c.Name + " 扫码上料: " + clean + "（操作员 " + (string.IsNullOrEmpty(operatorName) ? "操作员" : operatorName) + "）" +
+                            (scanChecked ? "，MES 校验通过" + (string.IsNullOrEmpty(c.WorkOrder) ? string.Empty : "，工单 " + c.WorkOrder) : string.Empty));
                 return true;
             }
         }
@@ -1329,6 +1428,10 @@ namespace XXT.Application
                 c.Sn = string.Empty;
                 c.State = ChannelState.Idle;
                 c.Message = "待机";
+                c.WorkOrder = string.Empty;
+                c.MesVerified = false;
+                c.MesVerifiedSn = string.Empty;
+                c.MesVerifiedBy = string.Empty;
                 c.NextActionTick = 2 + _rnd.Next(8);
                 Logger.Info("位置 " + c.Name + " 下料: " + sn);
                 return true;
@@ -1935,6 +2038,10 @@ namespace XXT.Application
             public string RecipeName = string.Empty;
             public string Model = string.Empty;
             public string WorkOrder = string.Empty;
+            /// <summary>扫码上料阶段是否已通过 MES 校验（启动时可沿用结果）。</summary>
+            public bool MesVerified;
+            public string MesVerifiedSn = string.Empty;
+            public string MesVerifiedBy = string.Empty;
             public double TargetTemp = 25;
             public double Tolerance = 3;
             public double CurrentTemp = 25;

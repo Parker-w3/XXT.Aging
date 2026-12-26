@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace XXT.Mes
@@ -17,6 +17,8 @@ namespace XXT.Mes
         public string Password { get; set; }
         public string Factory { get; set; }
         public string Station { get; set; }
+        /// <summary>当前调用阶段（扫码校验/启动校验/完成上传/连接测试），用于 MES 交互记录与日志分类。</summary>
+        public string Stage { get; set; }
 
         /// <summary>客户自定义扩展参数（接口路径、鉴权方式、额外字段等）。</summary>
         public Dictionary<string, string> Parameters { get; private set; }

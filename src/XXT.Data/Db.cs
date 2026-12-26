@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Globalization;
@@ -205,6 +205,11 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
             settings.Set("SlotRows", "2");
             settings.Set("SlotCols", "2");
             settings.Set("MesAutoUpload", "true");
+            settings.Set("MesCheckOnScan", "true");
+            settings.Set("MesCheckOnStart", "false");
+            settings.Set("MesFetchWorkOrder", "true");
+            settings.Set("MesPassStation", "true");
+            settings.Set("MesUploadFile", "true");
             settings.Set("MesCheckPrevious", "true");
             settings.Set("MesCheckUser", "false");
             settings.Set("MesBlockOnError", "false");

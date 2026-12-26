@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -324,6 +324,28 @@ namespace XXT.Host
                 catch (Exception ex)
                 {
                     log.Add("ERR 20_settings_data  " + ex.Message);
+                }
+
+                // 21. MES 对接逻辑与交互记录：展示当前触发逻辑与最近一次扫码/校验调用记录
+                try
+                {
+                    using (var mesDlg = new MesLogDialog(services)
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(180, 80)
+                    })
+                    {
+                        mesDlg.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(180);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(mesDlg, Path.Combine(outDir, "21_mes_log.png"), log);
+                        mesDlg.Close();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 21_mes_log  " + ex.Message);
                 }
 
                 main.SuppressCloseConfirm = true;
