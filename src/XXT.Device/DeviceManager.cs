@@ -120,6 +120,17 @@ namespace XXT.Device
             }
         }
 
+        /// <summary>只轮询指定类别的设备（产品数据 CSV 采集可单独刷新 CAN 回读，不打扰其它设备）。</summary>
+        public void PollCategory(DeviceCategory category)
+        {
+            var now = DateTime.Now;
+            foreach (var d in Devices)
+            {
+                if (d.Category != category) continue;
+                try { d.Poll(now); } catch (Exception ex) { Logger.Warn("设备轮询异常: " + d.Name + " - " + ex.Message); }
+            }
+        }
+
         public IDevice Get(long configId)
         {
             return Devices.FirstOrDefault(d => d.ConfigId == configId);

@@ -63,6 +63,7 @@ namespace XXT.Host
 
                 var main = new MainForm(services, admin)
                 {
+                    SuppressInitialFullscreen = true,
                     StartPosition = FormStartPosition.Manual,
                     Location = new Point(30, 30),
                     Size = new Size(1440, 900)
@@ -145,6 +146,18 @@ namespace XXT.Host
                     System.Windows.Forms.Application.DoEvents();
                     Capture(ddlg, Path.Combine(outDir, "13_dialog_device.png"), log);
                     ddlg.Close();
+                }
+
+                // 新增设备弹窗（驱动类型下拉带备注 + 驱动说明随选择变化）
+                using (var ndlg = new DeviceEditDialog(null, services.Devices.DriverTypes))
+                {
+                    ndlg.Show();
+                    ndlg.SelectDriver("CanZlgCanFd");
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(120);
+                    System.Windows.Forms.Application.DoEvents();
+                    Capture(ndlg, Path.Combine(outDir, "18_dialog_device_new.png"), log);
+                    ndlg.Close();
                 }
 
                 // ---------- 库位分页 / 扫码上料 / 产品详情 验收快照 ----------
@@ -244,6 +257,73 @@ namespace XXT.Host
                     System.Windows.Forms.Application.DoEvents();
                     Capture(detail, Path.Combine(outDir, "17_dialog_product_detail.png"), log);
                     detail.Close();
+                }
+
+                // 19. 产品数据 CSV 查看与勾选列绘图：启动演示通道产生采样，打开数据报表查看历史 CSV
+                try
+                {
+                    services.Settings.Set("CabinetCount", "2");
+                    services.Settings.Set("SlotRows", "2");
+                    services.Settings.Set("SlotCols", "2");
+                    services.Engine.ReloadLayout();
+                    for (var i = 0; i < services.Engine.ChannelCount; i++) services.Engine.ResetChannel(i);
+                    var enabledRecipes = services.Recipes.GetEnabled();
+                    var csvRecipeId = enabledRecipes.Count > 0 ? enabledRecipes[0].Id : 0;
+                    if (csvRecipeId > 0)
+                    {
+                        services.Engine.StartChannel(0, "CSVDEMO0001", csvRecipeId, "admin");
+                        for (var i = 0; i < 12; i++)
+                        {
+                            Thread.Sleep(130);
+                            services.Engine.TickOnce();
+                            services.Engine.SampleProductDataNow();
+                            System.Windows.Forms.Application.DoEvents();
+                        }
+                        main.SelectPage("reports");
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(150);
+                        System.Windows.Forms.Application.DoEvents();
+                        var reportPage = main.GetLoadedPage("reports") as XXT.UI.Pages.ReportPage;
+                        if (reportPage != null)
+                        {
+                            var csvDir = services.Settings.CsvDirectory;
+                            var demoCsv = Directory.Exists(csvDir)
+                                ? Directory.GetFiles(csvDir, "CSVDEMO0001*.csv").OrderByDescending(f => File.GetLastWriteTime(f)).FirstOrDefault()
+                                : null;
+                            if (!string.IsNullOrEmpty(demoCsv)) reportPage.LoadCsvFile(demoCsv, false);
+                            reportPage.SelectCsvColumns("实测温度(℃)", "电池电压(V)", "产品温度(℃)");
+                            reportPage.Refresh();
+                            System.Windows.Forms.Application.DoEvents();
+                            Thread.Sleep(150);
+                            System.Windows.Forms.Application.DoEvents();
+                            Capture(main, Path.Combine(outDir, "19_report_csv_view.png"), log);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 19_report_csv_view  " + ex.Message);
+                }
+
+                // 20. 系统设置-数据维护：CSV 保存目录与采样间隔（滚动到卡片底部）
+                try
+                {
+                    main.SelectPage("settings");
+                    System.Windows.Forms.Application.DoEvents();
+                    var settingsPage = main.GetLoadedPage("settings") as XXT.UI.Pages.SettingsPage;
+                    var scroll = settingsPage == null ? null : settingsPage.Controls.Find("_scroll", true).FirstOrDefault() as Panel;
+                    if (scroll != null)
+                    {
+                        scroll.AutoScrollPosition = new Point(0, scroll.DisplayRectangle.Height);
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(150);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(main, Path.Combine(outDir, "20_settings_data.png"), log);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 20_settings_data  " + ex.Message);
                 }
 
                 main.SuppressCloseConfirm = true;

@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
+using System.IO;
 using XXT.Domain;
+using XXT.Infrastructure;
 using XXT.Mes;
 
 namespace XXT.Application
@@ -73,6 +75,27 @@ namespace XXT.Application
         public bool AutoDemo { get { return GetBool("AutoDemo", true); } }
         public int RefreshIntervalMs { get { return Math.Max(200, GetInt("RefreshIntervalMs", 1000)); } }
         public int DataRetentionDays { get { return Math.Max(1, GetInt("DataRetentionDays", 180)); } }
+
+        /// <summary>产品数据 CSV 保存目录（可配置）：留空默认 data\csv；相对路径基于程序目录。</summary>
+        public string CsvDirectory
+        {
+            get
+            {
+                var raw = (Get("CsvDirectory", string.Empty) ?? string.Empty).Trim();
+                if (raw.Length == 0) return AppPaths.DefaultCsvDir;
+                try
+                {
+                    return Path.IsPathRooted(raw) ? raw : Path.Combine(AppPaths.BaseDir, raw);
+                }
+                catch
+                {
+                    return AppPaths.DefaultCsvDir;
+                }
+            }
+        }
+
+        /// <summary>产品数据 CSV 采集间隔（毫秒）：默认 1000，允许短至 100 ms（100 ~ 60000）。</summary>
+        public int CsvSampleIntervalMs { get { return Clamp(GetInt("CsvSampleIntervalMs", 1000), 100, 60000); } }
         public MesMode MesMode
         {
             get

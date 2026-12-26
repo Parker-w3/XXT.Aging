@@ -69,7 +69,9 @@ namespace XXT.Device.Can
                          || _adapterType.Equals("Sim", StringComparison.OrdinalIgnoreCase)
                          || _adapterType.Equals("None", StringComparison.OrdinalIgnoreCase)
                          || string.IsNullOrEmpty(_adapterType);
-            _deviceType = (uint)GetInt(cfg, "deviceType", 4);
+            // ZLG-CANFD 未显式配置时默认 USBCANFD-100U(42)；其它按传统 USBCAN-II(4)
+            var defaultDevType = _adapterType.IndexOf("Fd", StringComparison.OrdinalIgnoreCase) >= 0 ? 42 : 4;
+            _deviceType = (uint)GetInt(cfg, "deviceType", defaultDevType);
             _deviceIndex = (uint)GetInt(cfg, "deviceIndex", 0);
             _canIndex = (uint)GetInt(cfg, "canIndex", 0);
             _baud = GetInt(cfg, "baud", 500000);
@@ -176,6 +178,20 @@ namespace XXT.Device.Can
             foreach (var kv in map)
             {
                 if (list.All(x => !string.Equals(x.Name, kv.Key, StringComparison.OrdinalIgnoreCase))) list.Add(Clone(kv.Value));
+            }
+            return list;
+        }
+
+        /// <summary>该 CAN 设备定义的信号名称/单位（CSV 采集表头用）；仿真模式返回仿真信号定义。</summary>
+        public IList<CanSignalValue> GetSignalSchema()
+        {
+            if (_simulated) return CanSimulation.CreateSchema();
+            var list = new List<CanSignalValue>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in _signals)
+            {
+                if (string.IsNullOrEmpty(s.Name) || !seen.Add(s.Name)) continue;
+                list.Add(new CanSignalValue { Name = s.Name, Unit = s.Unit ?? string.Empty });
             }
             return list;
         }
@@ -361,7 +377,7 @@ namespace XXT.Device.Can
                    || uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out id);
         }
 
-        private static bool TryParseSendArgs(string args, out CanFrame frame, out string error)
+        private bool TryParseSendArgs(string args, out CanFrame frame, out string error)
         {
             frame = null;
             error = null;
@@ -392,7 +408,8 @@ namespace XXT.Device.Can
                 return true;
             }
             dataText = dataText.Replace(" ", string.Empty).Replace("-", string.Empty);
-            if (dataText.Length % 2 != 0 || dataText.Length > 16) { error = "CAN 数据长度需为 0~8 字节的十六进制串"; return false; }
+            var maxChars = _canFd ? 128 : 16;
+            if (dataText.Length % 2 != 0 || dataText.Length > maxChars) { error = _canFd ? "CANFD 数据长度需为 0~64 字节的十六进制串" : "CAN 数据长度需为 0~8 字节的十六进制串"; return false; }
             frame.Length = dataText.Length / 2;
             for (var i = 0; i < frame.Length; i++)
             {

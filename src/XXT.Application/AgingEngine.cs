@@ -31,6 +31,7 @@ namespace XXT.Application
         private readonly SettingsService _settings;
         private readonly DeviceManager _devices;
         private readonly MesService _mes;
+        private readonly ProductCsvRecorder _productCsv;
         private readonly Random _rnd = new Random();
         private readonly List<TrendPoint> _trend = new List<TrendPoint>();
         private readonly List<string> _logs = new List<string>();
@@ -38,6 +39,8 @@ namespace XXT.Application
 
         private ChannelRuntime[] _channels;
         private Timer _timer;
+        private Timer _sampleTimer;
+        private DateTime _lastCsvSample = DateTime.MinValue;
         private bool _started;
         private int _tickIndex;
         private int _snSeq;
@@ -60,6 +63,7 @@ namespace XXT.Application
             _devices = devices;
             _settings = settings;
             _mes = mes;
+            _productCsv = new ProductCsvRecorder(settings);
 
             BuildChannels();
 
@@ -104,6 +108,7 @@ namespace XXT.Application
             _slotCols = cols;
             _slotsPerCabinet = perCabinet;
 
+            try { _productCsv.CloseAll(); } catch { }
             _outVolt.Clear();
             _outCurr.Clear();
             _outLoad.Clear();
@@ -143,8 +148,9 @@ namespace XXT.Application
                 if (_started) return;
                 _started = true;
                 _timer = new Timer(OnTimer, null, 800, _settings.RefreshIntervalMs);
+                StartSampleTimerLocked();
             }
-            Logger.Info("老化流程引擎已启动（刷新周期 " + _settings.RefreshIntervalMs + " ms，" + (_settings.Simulation ? "仿真模式" : "现场模式") + "）。");
+            Logger.Info("老化流程引擎已启动（刷新周期 " + _settings.RefreshIntervalMs + " ms，产品数据 CSV 采样间隔 " + _settings.CsvSampleIntervalMs + " ms，" + (_settings.Simulation ? "仿真模式" : "现场模式") + "）。");
         }
 
         public void Stop()
@@ -157,12 +163,68 @@ namespace XXT.Application
                     _timer.Dispose();
                     _timer = null;
                 }
+                if (_sampleTimer != null)
+                {
+                    _sampleTimer.Dispose();
+                    _sampleTimer = null;
+                }
+                try { _productCsv.CloseAll(); } catch { }
             }
+        }
+
+        private void StartSampleTimerLocked()
+        {
+            if (_sampleTimer != null)
+            {
+                try { _sampleTimer.Dispose(); } catch { }
+                _sampleTimer = null;
+            }
+            if (!_started) return;
+            var interval = Math.Max(50, _settings.CsvSampleIntervalMs);
+            _sampleTimer = new Timer(OnSampleTimer, null, interval, interval);
+        }
+
+        /// <summary>系统设置保存后立即应用新的 CSV 采样间隔（重启采样定时器）。</summary>
+        public void ReloadCsvSampling()
+        {
+            lock (_tickLock)
+            {
+                _lastCsvSample = DateTime.MinValue;
+                if (_started) StartSampleTimerLocked();
+            }
+            Logger.Info("产品数据 CSV 采集间隔已更新为 " + _settings.CsvSampleIntervalMs + " ms。");
         }
 
         private void OnTimer(object state)
         {
             TickOnce();
+        }
+
+        private void OnSampleTimer(object state)
+        {
+            try
+            {
+                lock (_tickLock)
+                {
+                    // 采样间隔可能短于流程刷新周期：先单独刷新 CAN 回读，保证产品数据新鲜
+                    try { _devices.PollCategory(DeviceCategory.CanBus); } catch { }
+                    SampleProductCsv(DateTime.Now, false);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("产品数据 CSV 定时采样异常: " + ex.Message);
+            }
+        }
+
+        /// <summary>立即采集一次所有运行中通道的产品数据（自检/手动触发用，不受采样间隔限制）。</summary>
+        public int SampleProductDataNow()
+        {
+            lock (_tickLock)
+            {
+                try { _devices.PollCategory(DeviceCategory.CanBus); } catch { }
+                return SampleProductCsv(DateTime.Now, true);
+            }
         }
 
         /// <summary>单步推进（供定时器与离线快照/自检工具共用）。</summary>
@@ -183,6 +245,7 @@ namespace XXT.Application
                 }
                 SyncCabinetOutputs();
                 UpdateTrend(now);
+                try { SampleProductCsv(now, false); } catch (Exception ex) { Logger.Warn("产品数据 CSV 采样异常: " + ex.Message); }
                 if (_tickIndex % 5 == 0) RefreshCounts();
                 snapshot = BuildSnapshot(now);
             }
@@ -371,6 +434,11 @@ namespace XXT.Application
             c.NextActionTick = 8;
             c.Message = pass ? "老化完成，判定良品" : "老化完成，判定不良";
 
+            // 记录最终一行（含完成状态与终值）并关闭文件
+            try { WriteCsvSample(c, now); } catch { }
+            CloseCsv(c);
+            c.CsvColumns = null;
+
             var minutes = (int)Math.Max(1, Math.Round(c.VirtualTotalSeconds / 60.0));
             var record = new TestRecord
             {
@@ -412,6 +480,9 @@ namespace XXT.Application
             c.State = ChannelState.Fault;
             c.Message = message;
             c.NextActionTick = 25;
+            try { WriteCsvSample(c, DateTime.Now); } catch { }
+            CloseCsv(c);
+            c.CsvColumns = null;
             Logger.Warn("通道 " + c.Name + "（" + c.Sn + "）故障: " + message);
             try
             {
@@ -516,6 +587,9 @@ namespace XXT.Application
             c.PowerStarting = true;
             c.PowerStartTicksLeft = Math.Max(0, _settings.GetInt("PowerStartTicks", 1));
             c.Message = "正在启动：上电准备中…";
+            CloseCsv(c);
+            c.CsvColumns = null;
+            c.CsvFailed = false;
             c.History.Clear();
             c.HistoryTimes.Clear();
             c.History.Add(c.CurrentTemp);
@@ -552,6 +626,9 @@ namespace XXT.Application
             c.EndTime = null;
             c.PowerStarting = false;
             c.PowerStartTicksLeft = 0;
+            CloseCsv(c);
+            c.CsvColumns = null;
+            c.CsvFailed = false;
             c.History.Clear();
             c.HistoryTimes.Clear();
             c.Message = message ?? "待机";
@@ -1591,6 +1668,175 @@ namespace XXT.Application
             return result;
         }
 
+        // ---------------- 产品数据 CSV 采集 ----------------
+
+        /// <summary>CSV 固定列（其余列由 CAN 回读信号动态追加）.</summary>
+        private static readonly string[] CsvFixedHeaders =
+        {
+            "采集时间", "通道", "条码", "配方", "步骤", "运行秒", "状态",
+            "实测温度(℃)", "目标温度(℃)", "设定电压(V)", "设定电流(A)", "负载"
+        };
+
+        /// <summary>采样到点后的采集：遍历运行中通道（含上电启动阶段），每通道写入一行产品数据。</summary>
+        private int SampleProductCsv(DateTime now, bool force)
+        {
+            if (!force)
+            {
+                var interval = _settings.CsvSampleIntervalMs;
+                if (_lastCsvSample != DateTime.MinValue && (now - _lastCsvSample).TotalMilliseconds < interval * 0.8) return 0;
+            }
+            if (_channels == null) return 0;
+            var wrote = 0;
+            foreach (var c in _channels)
+            {
+                if (c.State != ChannelState.Running) continue;
+                try { if (WriteCsvSample(c, now)) wrote++; } catch (Exception ex) { Logger.Warn("通道 " + c.Name + " CSV 写入异常: " + ex.Message); }
+            }
+            _lastCsvSample = now;
+            return wrote;
+        }
+
+        private static string CsvColumnLabel(CanSignalValue s)
+        {
+            var unit = (s.Unit ?? string.Empty).Trim();
+            return string.IsNullOrEmpty(unit) ? (s.Name ?? string.Empty) : (s.Name + "(" + unit + ")");
+        }
+
+        /// <summary>当前通道可用的 CAN 信号列（名称+单位）：取已配置 CAN 设备定义；仿真模式或未配置时用标准仿真定义。</summary>
+        private List<CanSignalValue> CollectCanSchema(ChannelRuntime c)
+        {
+            var result = new List<CanSignalValue>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var d in _devices.DevicesOf(DeviceCategory.CanBus))
+                {
+                    var dev = d as CanBusDevice;
+                    if (dev == null) continue;
+                    var schema = dev.GetSignalSchema();
+                    if (schema == null) continue;
+                    foreach (var item in schema)
+                    {
+                        if (item == null || string.IsNullOrEmpty(item.Name) || !seen.Add(item.Name)) continue;
+                        result.Add(item);
+                    }
+                }
+            }
+            catch { }
+            if (result.Count == 0 && _settings.Simulation)
+            {
+                foreach (var item in CanSimulation.CreateSchema())
+                {
+                    if (item == null || string.IsNullOrEmpty(item.Name) || !seen.Add(item.Name)) continue;
+                    result.Add(item);
+                }
+            }
+            return result;
+        }
+
+        private bool EnsureCsvFile(ChannelRuntime c)
+        {
+            if (!string.IsNullOrEmpty(c.CsvFilePath)) return true;
+            if (c.CsvFailed) return false;
+            try
+            {
+                var schema = CollectCanSchema(c);
+                c.CsvColumns = schema;
+                var headers = new List<string>(CsvFixedHeaders);
+                foreach (var s in schema) headers.Add(CsvColumnLabel(s));
+                var started = c.StartTime == default(DateTime) ? DateTime.Now : c.StartTime;
+                var path = _productCsv.BuildFilePath(c.Name, c.Sn, started);
+                string error;
+                if (!_productCsv.Open(c.Index, path, headers, out error))
+                {
+                    c.CsvFailed = true;
+                    Logger.Warn("通道 " + c.Name + " 产品数据 CSV 创建失败: " + error);
+                    return false;
+                }
+                c.CsvFilePath = path;
+                Logger.Info("通道 " + c.Name + " 产品数据 CSV: " + path);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                c.CsvFailed = true;
+                Logger.Warn("通道 " + c.Name + " 产品数据 CSV 创建异常: " + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>写入一行产品数据（固定列 + 当前 CAN 回读信号值）；首次调用时创建 CSV 文件与表头。</summary>
+        private bool WriteCsvSample(ChannelRuntime c, DateTime now)
+        {
+            if (!EnsureCsvFile(c)) return false;
+            try
+            {
+                var step = CurrentStep(c);
+                var stateText = c.PowerStarting ? "正在启动" : DisplayNames.Of(c.State);
+                var fields = new List<string>(CsvFixedHeaders.Length + (c.CsvColumns == null ? 0 : c.CsvColumns.Count))
+                {
+                    now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+                    c.Name ?? string.Empty,
+                    c.Sn ?? string.Empty,
+                    c.RecipeName ?? string.Empty,
+                    c.PowerStarting ? "正在启动" : (c.StepName ?? string.Empty),
+                    c.ElapsedSeconds.ToString(CultureInfo.InvariantCulture),
+                    stateText,
+                    c.CurrentTemp.ToString("0.00", CultureInfo.InvariantCulture),
+                    (step == null ? c.TargetTemp : step.SetTemperature).ToString("0.0", CultureInfo.InvariantCulture),
+                    (step == null ? 0.0 : step.SetVoltage).ToString("0.00", CultureInfo.InvariantCulture),
+                    (step == null ? 0.0 : step.SetCurrent).ToString("0.00", CultureInfo.InvariantCulture),
+                    step != null && step.LoadOn ? "开" : "关"
+                };
+                if (c.CsvColumns != null && c.CsvColumns.Count > 0)
+                {
+                    var signals = CollectCanSignals(c);
+                    foreach (var col in c.CsvColumns)
+                    {
+                        CanSignalValue found = null;
+                        for (var i = 0; i < signals.Count; i++)
+                        {
+                            if (string.Equals(signals[i].Name, col.Name, StringComparison.OrdinalIgnoreCase)) { found = signals[i]; break; }
+                        }
+                        if (found == null)
+                        {
+                            fields.Add(string.Empty);
+                        }
+                        else
+                        {
+                            fields.Add(string.IsNullOrEmpty(found.ValueText)
+                                ? found.Value.ToString("0.###", CultureInfo.InvariantCulture)
+                                : found.ValueText);
+                        }
+                    }
+                }
+                string error;
+                if (!_productCsv.Append(c.Index, fields, out error))
+                {
+                    c.CsvFailed = true;
+                    Logger.Warn("通道 " + c.Name + " 产品数据 CSV 写入失败: " + error);
+                    CloseCsv(c);
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("通道 " + c.Name + " 产品数据 CSV 写入异常: " + ex.Message);
+                return false;
+            }
+        }
+
+        private void CloseCsv(ChannelRuntime c)
+        {
+            if (c == null) return;
+            if (!string.IsNullOrEmpty(c.CsvFilePath))
+            {
+                try { _productCsv.Close(c.Index); } catch { }
+                c.CsvFilePath = string.Empty;
+            }
+        }
+
         /// <summary>不推进流程，直接获取当前时刻的引擎快照（界面刷新/扫码窗口用）。</summary>
         public EngineSnapshot CurrentSnapshot()
         {
@@ -1657,6 +1903,7 @@ namespace XXT.Application
         {
             Logger.LogWritten -= OnLogWritten;
             Stop();
+            try { _productCsv.Dispose(); } catch { }
         }
 
         private class StepRuntime
@@ -1711,6 +1958,12 @@ namespace XXT.Application
             /// <summary>正在上电启动：输出就绪前不计时（界面显示"正在启动"）。</summary>
             public bool PowerStarting;
             public int PowerStartTicksLeft;
+            /// <summary>当前测试对应的产品数据 CSV 文件（首次采样时创建，结束/复位时关闭）。</summary>
+            public string CsvFilePath = string.Empty;
+            /// <summary>CSV 中 CAN 回读信号列（名称+单位），首次创建文件时确定。</summary>
+            public List<CanSignalValue> CsvColumns;
+            /// <summary>本通道 CSV 创建失败标记，避免每个采样周期重复报错。</summary>
+            public bool CsvFailed;
             public readonly List<double> History = new List<double>();
             public readonly List<DateTime> HistoryTimes = new List<DateTime>();
         }

@@ -21,7 +21,7 @@ namespace XXT.Infrastructure
             File.WriteAllText(filePath, sb.ToString(), new UTF8Encoding(true));
         }
 
-        private static string Join(IList<string> values)
+        public static string Join(IList<string> values)
         {
             if (values == null) return string.Empty;
             var parts = new string[values.Count];

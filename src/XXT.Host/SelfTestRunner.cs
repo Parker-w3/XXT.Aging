@@ -217,6 +217,94 @@ namespace XXT.Host
 
             // 11. 扫码上料（按位/连续顺延）、产品详情数据与下料
             RunScanAndDetailTests(services, recipeId);
+
+            // 12. 产品数据 CSV 采集、路径配置、文件查看与解析
+            RunCsvDataTests(services, recipeId);
+        }
+
+        private static void RunCsvDataTests(AppServices services, long recipeId)
+        {
+            var settings = services.Settings;
+            settings.Set("AutoDemo", "false");
+            settings.Set("CabinetCount", "2");
+            settings.Set("SlotRows", "2");
+            settings.Set("SlotCols", "2");
+            services.Engine.ReloadLayout();
+            for (var i = 0; i < services.Engine.ChannelCount; i++) services.Engine.ResetChannel(i);
+
+            // 12.1 产品数据 CSV 采集：目录、表头（固定列 + CAN 回读信号列）、多行数值
+            settings.Set("CsvDirectory", "selftest_csv");
+            settings.Set("CsvSampleIntervalMs", "100");
+            services.Engine.ReloadCsvSampling();
+            var dir1 = settings.CsvDirectory;
+            var started = services.Engine.StartChannel(0, "CSV0001", recipeId, "admin");
+            for (var i = 0; i < 3; i++) services.Engine.TickOnce();
+            var wrote1 = services.Engine.SampleProductDataNow();
+            Thread.Sleep(130);
+            services.Engine.TickOnce();
+            var wrote2 = services.Engine.SampleProductDataNow();
+            var files1 = Directory.Exists(dir1) ? Directory.GetFiles(dir1, "*.csv") : new string[0];
+            CsvDocument doc = files1.Length > 0 ? CsvReader.Read(files1[0]) : new CsvDocument();
+            var colTime = doc.Headers.IndexOf("采集时间");
+            var colChannel = doc.Headers.IndexOf("通道");
+            var colSn = doc.Headers.IndexOf("条码");
+            var colTemp = doc.Headers.IndexOf("实测温度(℃)");
+            var colVolt = doc.Headers.IndexOf("电池电压(V)");
+            var headerOk = colTime >= 0 && colChannel >= 0 && colSn >= 0 && colTemp >= 0 && colVolt >= 0;
+            var rowsOk = doc.Rows.Count >= 2 && doc.Rows.All(r => r.Length == doc.Headers.Count
+                && colChannel < r.Length && r[colChannel] == "A1"
+                && colSn < r.Length && r[colSn] == "CSV0001");
+            double tmpVal, voltVal;
+            var row0 = doc.Rows.Count > 0 ? doc.Rows[0] : new string[0];
+            var valuesOk = doc.Rows.Count > 0 && colTemp < row0.Length && colVolt < row0.Length
+                && double.TryParse(row0[colTemp], NumberStyles.Float, CultureInfo.InvariantCulture, out tmpVal)
+                && double.TryParse(row0[colVolt], NumberStyles.Float, CultureInfo.InvariantCulture, out voltVal)
+                && tmpVal > 0 && voltVal > 0;
+            Check("产品数据 CSV：运行通道自动采集（固定列 + CAN 回读列，多行数值）",
+                started && wrote1 >= 1 && wrote2 >= 1 && files1.Length == 1 && headerOk && rowsOk && valuesOk,
+                "目录=" + dir1 + "，文件=" + files1.Length + "，行数=" + doc.Rows.Count + "，列数=" + doc.Headers.Count
+                + "，CAN列=" + (colVolt >= 0 ? "有" : "无") + "，采样=" + wrote1 + "/" + wrote2);
+
+            // 12.2 CSV 保存路径可配：改为相对目录 selftest_csv_alt 后，新测试文件写入新目录
+            settings.Set("CsvDirectory", "selftest_csv_alt");
+            var dir2 = settings.CsvDirectory;
+            services.Engine.ResetChannel(0);
+            var started2 = services.Engine.StartChannel(1, "CSV0002", recipeId, "admin");
+            services.Engine.TickOnce();
+            services.Engine.TickOnce();
+            services.Engine.SampleProductDataNow();
+            var files2 = Directory.Exists(dir2) ? Directory.GetFiles(dir2, "*.csv") : new string[0];
+            var altDoc = files2.Length > 0 ? CsvReader.Read(files2[0]) : new CsvDocument();
+            var altOk = dir2 != dir1 && files2.Length == 1 && Path.GetFileName(files2[0]).IndexOf("CSV0002", StringComparison.OrdinalIgnoreCase) >= 0
+                        && altDoc.Headers.Count > 0 && altDoc.Rows.Count >= 1
+                        && altDoc.Rows.Any(r => r.Length > 6 && r[6] == "老化中");
+            Check("CSV 路径可配：修改保存目录后新文件写入新目录", started2 && altOk,
+                "目录1=" + dir1 + "，目录2=" + dir2 + "，新目录文件=" + files2.Length
+                + (files2.Length > 0 ? "，文件=" + Path.GetFileName(files2[0]) + "，行=" + altDoc.Rows.Count : string.Empty));
+
+            // 12.3 生命周期与解析：停止后文件句柄释放可独占读取；CSV 解析支持引号/逗号转义；采样间隔限制 100~60000ms
+            services.Engine.ResetChannel(1);
+            var closedOk = false;
+            if (files2.Length > 0)
+            {
+                try
+                {
+                    using (var fs = new FileStream(files2[0], FileMode.Open, FileAccess.ReadWrite, FileShare.None)) closedOk = true;
+                }
+                catch { closedOk = false; }
+            }
+            var quoted = CsvReader.Parse("a,b,c\r\n1,\"x,y\",\"he said \"\"hi\"\"\"\r\n");
+            var quoteOk = quoted.Headers.Count == 3 && quoted.Rows.Count == 1
+                          && quoted.Rows[0][1] == "x,y" && quoted.Rows[0][2] == "he said \"hi\"";
+            settings.Set("CsvSampleIntervalMs", "10");
+            var minClamp = settings.CsvSampleIntervalMs == 100;
+            settings.Set("CsvSampleIntervalMs", "99999");
+            var maxClamp = settings.CsvSampleIntervalMs == 60000;
+            settings.Set("CsvSampleIntervalMs", "1000");
+            settings.Set("CsvDirectory", string.Empty);
+            var defaultDirOk = string.Equals(settings.CsvDirectory, AppPaths.DefaultCsvDir, StringComparison.OrdinalIgnoreCase);
+            Check("CSV 文件关闭/解析/采样间隔限制", closedOk && quoteOk && minClamp && maxClamp && defaultDirOk,
+                "关闭=" + closedOk + "，转义=" + quoteOk + "，间隔限幅=" + minClamp + "/" + maxClamp + "，默认目录=" + defaultDirOk);
         }
 
         private static void RunScanAndDetailTests(AppServices services, long recipeId)
@@ -391,6 +479,18 @@ namespace XXT.Host
             Check("CAN 设备驱动（仿真）：通道信号回读与指令", canSimOk && canReadCmd,
                 "状态=" + DisplayNames.Of(canDev.State) + "，信号=" + sigs.Count + "，回读=" + canMsg);
             canDev.Close();
+
+            // ZLG zlgcan.dll 运行库随程序发布（zlgcan.dll + kerneldlls 位于程序目录，供 CanZlgCanFd 驱动加载）
+            var runDir = AppDomain.CurrentDomain.BaseDirectory;
+            var zlgDll = Path.Combine(runDir, "zlgcan.dll");
+            var kernelDir = Path.Combine(runDir, "kerneldlls");
+            var zlgOk = File.Exists(zlgDll) && Directory.Exists(kernelDir)
+                        && File.Exists(Path.Combine(kernelDir, "USBCANFD.dll"))
+                        && File.Exists(Path.Combine(kernelDir, "usbcan.dll"))
+                        && File.Exists(Path.Combine(kernelDir, "devices_property", "can.xml"));
+            Check("ZLG CAN 运行库：程序目录带 zlgcan.dll + kerneldlls（与 exe 同级）", zlgOk,
+                "目录=" + runDir + "，zlgcan=" + (File.Exists(zlgDll) ? "存在" : "缺失") +
+                "，kerneldlls=" + (Directory.Exists(kernelDir) ? "存在" : "缺失"));
         }
 
         private static void RunModbusLoopbackTest()

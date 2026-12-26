@@ -30,6 +30,8 @@ namespace XXT.UI.Forms
 
         /// <summary>离线截图等自动化场景下跳过退出确认框。</summary>
         public bool SuppressCloseConfirm { get; set; }
+        /// <summary>离线截图等自动化场景下不自动全屏（保持快照窗口尺寸）。</summary>
+        public bool SuppressInitialFullscreen { get; set; }
 
         private class PageMeta
         {
@@ -186,11 +188,16 @@ namespace XXT.UI.Forms
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            try
+            if (!SuppressInitialFullscreen)
             {
-                MaximizedBounds = Screen.FromControl(this).WorkingArea;
+                // 程序打开即全屏（覆盖任务栏，最大化边界为整个屏幕）
+                try { MaximizedBounds = Screen.PrimaryScreen.Bounds; } catch { }
+                WindowState = FormWindowState.Maximized;
             }
-            catch { }
+            else
+            {
+                try { MaximizedBounds = Screen.FromControl(this).WorkingArea; } catch { }
+            }
             LayoutChildren();
             UpdateClock();
             _clockTimer.Start();
@@ -345,7 +352,7 @@ namespace XXT.UI.Forms
             {
                 try
                 {
-                    MaximizedBounds = Screen.FromControl(this).WorkingArea;
+                    MaximizedBounds = Screen.FromControl(this).Bounds;
                 }
                 catch { }
                 WindowState = FormWindowState.Maximized;

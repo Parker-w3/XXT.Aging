@@ -4,6 +4,8 @@
     <LangVersion>7.3</LangVersion>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <!-- 输出目录不再追加 net472 层：统一为 bin\Debug、bin\Release，方便直接查看程序文件 -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Deterministic>true</Deterministic>
     <Company>XXT</Company>
     <Product>XXT Aging Test System</Product>

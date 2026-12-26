@@ -6,6 +6,17 @@
     <AssemblyName>XXT.Aging</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <!-- ZLG CAN 卡运行库（lib\zlgcan\zlgcan.dll + kerneldlls）复制到程序根目录，供 ZlgCanFd 驱动 P/Invoke 加载 -->
+    <None Include="..\..\lib\zlgcan\zlgcan.dll">
+      <Link>zlgcan.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\..\lib\zlgcan\kerneldlls\**\*.*">
+      <Link>kerneldlls\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\XXT.Application\XXT.Application.csproj" />
     <ProjectReference Include="..\XXT.Data\XXT.Data.csproj" />
     <ProjectReference Include="..\XXT.UI\XXT.UI.csproj" />

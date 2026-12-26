@@ -10,7 +10,8 @@ namespace XXT.Device.Can
         public uint Id { get; set; }
         public bool Extended { get; set; }
         public bool Remote { get; set; }
-        public byte[] Data = new byte[8];
+        /// <summary>数据区（经典 CAN 最多 8 字节，CAN FD 最多 64 字节，有效长度见 Length）。</summary>
+        public byte[] Data = new byte[64];
         public int Length { get; set; }
         public DateTime Time = DateTime.Now;
     }
@@ -71,6 +72,20 @@ namespace XXT.Device.Can
     /// <summary>CAN 回读信号生成器：无 CAN 设备或仿真模式下生成产品回读数据（电压/电流/温度/SOC/状态/故障码）。</summary>
     public static class CanSimulation
     {
+        /// <summary>仿真信号定义（名称与单位，不含数值），用于 CSV 采集列.</summary>
+        public static IList<CanSignalValue> CreateSchema()
+        {
+            return new List<CanSignalValue>
+            {
+                new CanSignalValue { Name = "电池电压", Unit = "V" },
+                new CanSignalValue { Name = "工作电流", Unit = "A" },
+                new CanSignalValue { Name = "产品温度", Unit = "℃" },
+                new CanSignalValue { Name = "SOC", Unit = "%" },
+                new CanSignalValue { Name = "工作状态", Unit = string.Empty },
+                new CanSignalValue { Name = "故障码", Unit = string.Empty }
+            };
+        }
+
         public static IList<CanSignalValue> CreateSignals(string channelName, int channelIndex, double productTemp)
         {
             var now = DateTime.Now;
