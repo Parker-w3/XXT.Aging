@@ -59,7 +59,7 @@ namespace XXT.UI.Forms
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
             this.Size = new System.Drawing.Size(1440, 900);
-            this.MinimumSize = new System.Drawing.Size(1280, 800);
+            this.MinimumSize = new System.Drawing.Size(960, 620);
             this.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
             this.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.KeyPreview = true;

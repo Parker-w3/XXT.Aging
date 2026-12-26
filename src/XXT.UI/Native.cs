@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -8,6 +8,7 @@ namespace XXT.UI
     internal static class Native
     {
         public const int WM_NCLBUTTONDOWN = 0xA1;
+        public const int WM_NCLBUTTONDBLCLK = 0xA3;
         public const int WM_NCHITTEST = 0x84;
         public const int HTCLIENT = 1;
         public const int HTCAPTION = 2;

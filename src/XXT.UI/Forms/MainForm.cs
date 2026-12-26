@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -27,6 +27,11 @@ namespace XXT.UI.Forms
         private readonly Dictionary<string, PageMeta> _metas = new Dictionary<string, PageMeta>();
         private readonly List<string> _navOrder = new List<string>();
         private string _currentKey;
+        private Rectangle _lastNormalBounds = Rectangle.Empty;
+        private bool _applyingBounds;
+        private const int TitleBarHeight = 34;
+        private readonly Dictionary<Control, EdgeHitTestWindow> _resizeWindows = new Dictionary<Control, EdgeHitTestWindow>();
+        private readonly HashSet<Control> _resizeHookedControls = new HashSet<Control>();
 
         /// <summary>离线截图等自动化场景下跳过退出确认框。</summary>
         public bool SuppressCloseConfirm { get; set; }
@@ -69,24 +74,7 @@ namespace XXT.UI.Forms
 
         private void WireEvents()
         {
-            _titleBar.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-            _titleBar.DoubleClick += delegate { ToggleMaximize(); };
-            _lblBrand.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-            _lblBrand.DoubleClick += delegate { ToggleMaximize(); };
-            _lblClock.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
-            _lblUser.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left) Native.DragWindow(this, this, e);
-            };
+            // 标题栏整行（除窗口按钮/注销按钮外）通过 WM_NCHITTEST 返回 HTCAPTION，交给系统原生拖动与双击
             _btnLogout.Click += OnLogoutClicked;
             _btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
             _btnMax.Click += delegate { ToggleMaximize(); };
@@ -99,6 +87,162 @@ namespace XXT.UI.Forms
                 }
             };
             _lblClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            InstallEdgeResizeHooks();
+        }
+
+        // ---------------- 窗口边缘缩放（穿透子控件命中测试） ----------------
+
+        /// <summary>
+        /// 为窗体及其所有后代子控件挂接命中测试：鼠标落在 7px 边缘缩放区时，
+        /// 子控件返回 HTTRANSPARENT，让系统继续询问主窗体，从而在任意控件上方都能拖动窗口边缘缩放。
+        /// 页面为动态创建，因此同时监听 ControlAdded / HandleCreated 递归挂接。
+        /// </summary>
+        private void InstallEdgeResizeHooks()
+        {
+            HookResizeControlTree(this);
+        }
+
+        private void HookResizeControlTree(Control control)
+        {
+            if (control == null || control.IsDisposed) return;
+            if (!_resizeHookedControls.Add(control)) return;
+            control.ControlAdded += OnResizeChildControlAdded;
+            if (!ReferenceEquals(control, this))
+            {
+                control.HandleCreated += OnResizeChildHandleCreated;
+                control.HandleDestroyed += OnResizeChildHandleDestroyed;
+                if (control.IsHandleCreated) AttachResizeWindow(control);
+            }
+            foreach (Control child in control.Controls) HookResizeControlTree(child);
+        }
+
+        private void OnResizeChildControlAdded(object sender, ControlEventArgs e)
+        {
+            HookResizeControlTree(e.Control);
+        }
+
+        private void OnResizeChildHandleCreated(object sender, EventArgs e)
+        {
+            AttachResizeWindow(sender as Control);
+        }
+
+        private void OnResizeChildHandleDestroyed(object sender, EventArgs e)
+        {
+            var control = sender as Control;
+            EdgeHitTestWindow window;
+            if (control == null || !_resizeWindows.TryGetValue(control, out window)) return;
+            _resizeWindows.Remove(control);
+            try { window.ReleaseHandle(); } catch { }
+        }
+
+        private void AttachResizeWindow(Control control)
+        {
+            if (control == null || control.IsDisposed || !control.IsHandleCreated || ReferenceEquals(control, this)) return;
+            EdgeHitTestWindow window;
+            if (_resizeWindows.TryGetValue(control, out window))
+            {
+                if (window.Handle == control.Handle) return;
+                try { window.ReleaseHandle(); } catch { }
+            }
+            else
+            {
+                window = new EdgeHitTestWindow(this);
+                _resizeWindows[control] = window;
+            }
+            try { window.AssignHandle(control.Handle); }
+            catch { _resizeWindows.Remove(control); }
+        }
+
+        private void UninstallEdgeResizeHooks()
+        {
+            foreach (var pair in _resizeWindows)
+            {
+                try { pair.Value.ReleaseHandle(); } catch { }
+            }
+            _resizeWindows.Clear();
+            _resizeHookedControls.Clear();
+        }
+
+        /// <summary>子控件窗口过程：仅拦截面内边缘区，命中时返回 HTTRANSPARENT 让主窗体接管缩放命中。</summary>
+        private sealed class EdgeHitTestWindow : NativeWindow
+        {
+            private readonly MainForm _form;
+
+            public EdgeHitTestWindow(MainForm form)
+            {
+                _form = form;
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == Native.WM_NCHITTEST && _form != null && !_form.IsDisposed)
+                {
+                    var value = m.LParam.ToInt64();
+                    var screenPoint = new Point((short)((int)(value & 0xFFFF)), (short)((int)((value >> 16) & 0xFFFF)));
+                    if (_form.IsNonClientHitPoint(screenPoint))
+                    {
+                        m.Result = (IntPtr)(-1); // HTTRANSPARENT：交给主窗体继续命中测试
+                        return;
+                    }
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        /// <summary>屏幕坐标是否落在需要主窗体接管的非客户区（缩放边缘或标题栏拖动区）。</summary>
+        internal bool IsNonClientHitPoint(Point screenPoint)
+        {
+            if (IsDisposed || !IsHandleCreated) return false;
+            if (WindowState != FormWindowState.Normal && WindowState != FormWindowState.Maximized) return false;
+            var p = PointToClient(screenPoint);
+            if (p.X < 0 || p.Y < 0 || p.X >= ClientSize.Width || p.Y >= ClientSize.Height) return false;
+            return ComputeNonClientHit(p) != 0;
+        }
+
+        /// <summary>标题栏上的可点击按钮（最小化/最大化/关闭/注销）保持原有客户区点击，不当作标题栏拖动。</summary>
+        private bool IsOverTitleBarButton(Point clientPoint)
+        {
+            var buttons = new Control[] { _btnMin, _btnMax, _btnClose, _btnLogout };
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                var btn = buttons[i];
+                if (btn == null || btn.IsDisposed || !btn.Visible) continue;
+                var rect = RectangleToClient(btn.RectangleToScreen(btn.ClientRectangle));
+                if (rect.Contains(clientPoint)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 计算客户区坐标对应的系统非客户区命中值：
+        /// 1) 窗口按钮区返回 0 保留正常点击；
+        /// 2) 普通窗口四边/四角返回缩放 HT 值；最大化状态左右/底部边缘返回缩放 HT 值；
+        /// 3) 普通窗口顶部标题栏整行（及最大化状态标题栏）返回 HTCAPTION，交给系统原生拖动/双击/Snap。
+        /// </summary>
+        private int ComputeNonClientHit(Point p)
+        {
+            if (WindowState != FormWindowState.Normal && WindowState != FormWindowState.Maximized) return 0;
+            if (IsOverTitleBarButton(p)) return 0;
+
+            if (WindowState == FormWindowState.Maximized)
+            {
+                var edgeHit = HitTestMaximizedEdge(p);
+                if (edgeHit != 0) return edgeHit;
+                // 最大化时顶部标题栏整行可拖动（系统原生拖动会自动还原窗口并跟随鼠标）
+                if (p.Y >= 0 && p.Y < TitleBarHeight) return Native.HTCAPTION;
+                return 0;
+            }
+
+            var hit = WindowResizeHelper.HitTestResizeEdge(p, ClientSize, WindowResizeHelper.ResizeGrip);
+            // 顶部右侧窗口按钮区不做上边/右上角缩放，避免遮挡按钮点击
+            if (hit != 0 && p.Y <= WindowResizeHelper.ResizeGrip && p.X >= ClientSize.Width - 140 &&
+                (hit == Native.HTTOPRIGHT || hit == Native.HTTOP))
+                hit = 0;
+            if (hit != 0) return hit;
+            // 顶部标题栏整行（除按钮外）作为系统标题栏：任意位置可拖动、双击最大化/还原
+            if (p.X >= 0 && p.X < ClientSize.Width && p.Y >= 0 && p.Y < TitleBarHeight)
+                return Native.HTCAPTION;
+            return 0;
         }
 
         private void DefinePages()
@@ -188,15 +332,26 @@ namespace XXT.UI.Forms
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            var work = Screen.FromControl(this).WorkingArea;
+            var min = WindowResizeHelper.ComputeMinimumSize(work);
             if (!SuppressInitialFullscreen)
             {
-                // 程序打开即最大化铺满屏幕工作区（保留底部任务栏可见）
-                try { MaximizedBounds = Screen.FromControl(this).WorkingArea; } catch { }
-                WindowState = FormWindowState.Maximized;
+                // 适配当前显示器：最小尺寸不超过工作区（兼容 125%/150% 缩放），还原尺寸约工作区 88% 居中
+                MinimumSize = min;
+                _lastNormalBounds = WindowResizeHelper.ComputeNormalBounds(work, min);
+                StartPosition = FormStartPosition.Manual;
+                _applyingBounds = true;
+                try { Bounds = _lastNormalBounds; } finally { _applyingBounds = false; }
+                // 打开时最大化铺满屏幕工作区（保留底部任务栏），但可拖拽边缘/标题栏或点还原自由调整大小
+                MaximizeToWorkArea();
             }
             else
             {
-                try { MaximizedBounds = Screen.FromControl(this).WorkingArea; } catch { }
+                // 快照模式保持传入尺寸，但最小尺寸适配屏幕，避免窗口被撑大或固定死
+                var size = Size;
+                MinimumSize = new Size(Math.Min(min.Width, size.Width), Math.Min(min.Height, size.Height));
+                MaximizedBounds = Rectangle.Empty;
+                _lastNormalBounds = Bounds;
             }
             LayoutChildren();
             UpdateClock();
@@ -339,25 +494,100 @@ namespace XXT.UI.Forms
         {
             _clockTimer.Stop();
             _services.Engine.SnapshotUpdated -= OnEngineSnapshot;
+            UninstallEdgeResizeHooks();
             base.OnFormClosed(e);
         }
 
         private void ToggleMaximize()
         {
-            if (WindowState == FormWindowState.Maximized)
+            if (WindowState == FormWindowState.Maximized) RestoreFromMaximized();
+            else MaximizeToWorkArea();
+        }
+
+        /// <summary>最大化到当前显示器工作区：保留底部任务栏可见；不改变普通窗口的可调整尺寸。</summary>
+        private void MaximizeToWorkArea()
+        {
+            if (WindowState == FormWindowState.Normal && Visible) _lastNormalBounds = Bounds;
+            _applyingBounds = true;
+            try
             {
-                WindowState = FormWindowState.Normal;
-            }
-            else
-            {
-                try
-                {
-                    // 最大化边界取当前屏幕工作区，避免遮住任务栏
-                    MaximizedBounds = Screen.FromControl(this).WorkingArea;
-                }
-                catch { }
+                try { MaximizedBounds = Screen.FromControl(this).WorkingArea; }
+                catch { MaximizedBounds = Rectangle.Empty; }
                 WindowState = FormWindowState.Maximized;
             }
+            finally
+            {
+                _applyingBounds = false;
+            }
+        }
+
+        /// <summary>从最大化还原为普通窗口，恢复适配当前显示器的可调整尺寸。</summary>
+        private void RestoreFromMaximized()
+        {
+            var work = GetCurrentWorkArea();
+            var target = _lastNormalBounds.IsEmpty ? WindowResizeHelper.ComputeNormalBounds(work, MinimumSize) : _lastNormalBounds;
+            ApplyNormalBounds(target);
+        }
+
+        private Rectangle GetCurrentWorkArea()
+        {
+            try { return Screen.FromControl(this).WorkingArea; }
+            catch { return Screen.PrimaryScreen.WorkingArea; }
+        }
+
+        /// <summary>切换到普通窗口并应用可调整的大小与位置；同时解除最大化边界对窗口缩放/跨屏拖动的限制。</summary>
+        private void ApplyNormalBounds(Rectangle target)
+        {
+            var work = GetCurrentWorkArea();
+            var bounds = WindowResizeHelper.ClampNormalBounds(target, work, MinimumSize);
+            _applyingBounds = true;
+            try
+            {
+                MaximizedBounds = Rectangle.Empty;
+                if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+                if (Bounds != bounds) Bounds = bounds;
+                _lastNormalBounds = bounds;
+            }
+            finally
+            {
+                _applyingBounds = false;
+            }
+        }
+
+        /// <summary>最大化状态下拖拽左右/底部边缘：先还原为普通窗口并对齐光标所拖的边，再交给系统继续缩放。</summary>
+        private void BeginResizeFromMaximized(int hit, IntPtr lParam)
+        {
+            var value = lParam.ToInt64();
+            var screenPt = new Point((short)((int)(value & 0xFFFF)), (short)((int)((value >> 16) & 0xFFFF)));
+            var work = Screen.FromPoint(screenPt).WorkingArea;
+            var target = _lastNormalBounds.IsEmpty ? WindowResizeHelper.ComputeNormalBounds(work, MinimumSize) : _lastNormalBounds;
+            target = WindowResizeHelper.ClampNormalBounds(target, work, MinimumSize);
+
+            if (hit == Native.HTLEFT || hit == Native.HTBOTTOMLEFT) target.X = screenPt.X;
+            if (hit == Native.HTRIGHT || hit == Native.HTBOTTOMRIGHT) target.X = screenPt.X - target.Width;
+            if (hit == Native.HTBOTTOM || hit == Native.HTBOTTOMLEFT || hit == Native.HTBOTTOMRIGHT)
+                target.Y = screenPt.Y - target.Height;
+            ApplyNormalBounds(target);
+
+            Native.ReleaseCapture();
+            Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, (IntPtr)hit, lParam);
+        }
+
+        /// <summary>最大化状态下左右/底部边缘缩放热区（顶部 34px 标题栏保留拖动与双击）。</summary>
+        private int HitTestMaximizedEdge(Point p)
+        {
+            var w = ClientSize.Width;
+            var h = ClientSize.Height;
+            const int grip = WindowResizeHelper.ResizeGrip;
+            var left = p.X <= grip && p.Y >= TitleBarHeight;
+            var right = p.X >= w - grip && p.Y >= TitleBarHeight;
+            var bottom = p.Y >= h - grip;
+            if (left && bottom) return Native.HTBOTTOMLEFT;
+            if (right && bottom) return Native.HTBOTTOMRIGHT;
+            if (left) return Native.HTLEFT;
+            if (right) return Native.HTRIGHT;
+            if (bottom) return Native.HTBOTTOM;
+            return 0;
         }
 
         protected override void OnResize(EventArgs e)
@@ -369,7 +599,21 @@ namespace XXT.UI.Forms
                 Region = null;
                 if (old != null) old.Dispose();
             }
+            else if (WindowState == FormWindowState.Normal && !_applyingBounds)
+            {
+                // 普通窗口不保留最大化边界，确保可以自由拖边缩放、跨屏拖动
+                if (!MaximizedBounds.IsEmpty) MaximizedBounds = Rectangle.Empty;
+                if (Visible && Bounds.Width >= MinimumSize.Width && Bounds.Height >= MinimumSize.Height)
+                    _lastNormalBounds = Bounds;
+            }
             Invalidate();
+        }
+
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            base.OnResizeEnd(e);
+            if (WindowState == FormWindowState.Normal && Visible && !_applyingBounds)
+                _lastNormalBounds = Bounds;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -386,28 +630,33 @@ namespace XXT.UI.Forms
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_NCHITTEST && WindowState == FormWindowState.Normal)
+            if (m.Msg == Native.WM_NCHITTEST)
             {
                 var lparam = m.LParam.ToInt32();
                 var screenPoint = new Point((short)(lparam & 0xFFFF), (short)((lparam >> 16) & 0xFFFF));
                 var p = PointToClient(screenPoint);
-                const int grip = 6;
-                var left = p.X <= grip;
-                var right = p.X >= ClientSize.Width - grip;
-                var top = p.Y <= grip;
-                var bottom = p.Y >= ClientSize.Height - grip;
-                var hit = 0;
-                if (top && left) hit = Native.HTTOPLEFT;
-                else if (top && right) hit = Native.HTTOPRIGHT;
-                else if (bottom && left) hit = Native.HTBOTTOMLEFT;
-                else if (bottom && right) hit = Native.HTBOTTOMRIGHT;
-                else if (left) hit = Native.HTLEFT;
-                else if (right) hit = Native.HTRIGHT;
-                else if (top) hit = Native.HTTOP;
-                else if (bottom) hit = Native.HTBOTTOM;
+                var hit = ComputeNonClientHit(p);
                 if (hit != 0)
                 {
                     m.Result = (IntPtr)hit;
+                    return;
+                }
+            }
+            else if (m.Msg == Native.WM_NCLBUTTONDBLCLK && m.WParam.ToInt32() == Native.HTCAPTION)
+            {
+                // 标题栏双击：走自定义最大化/还原（保留工作区边界与适配还原尺寸）
+                ToggleMaximize();
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            else if (m.Msg == Native.WM_NCLBUTTONDOWN && WindowState == FormWindowState.Maximized)
+            {
+                var hit = m.WParam.ToInt32();
+                if (hit == Native.HTLEFT || hit == Native.HTRIGHT || hit == Native.HTBOTTOM ||
+                    hit == Native.HTBOTTOMLEFT || hit == Native.HTBOTTOMRIGHT)
+                {
+                    BeginResizeFromMaximized(hit, m.LParam);
+                    m.Result = IntPtr.Zero;
                     return;
                 }
             }

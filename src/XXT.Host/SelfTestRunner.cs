@@ -16,6 +16,7 @@ using XXT.Device.Can;
 using XXT.Domain;
 using XXT.Infrastructure;
 using XXT.Mes;
+using XXT.UI;
 
 namespace XXT.Host
 {
@@ -223,6 +224,43 @@ namespace XXT.Host
 
             // 13. MES 场景：扫码校验/启动沿用/完成后上传与过站/触发逻辑说明/异常策略
             RunMesWorkflowTests(services, recipeId);
+
+            // 14. 窗口可自由调整：屏幕工作区适配尺寸、最小尺寸不超屏、四边/四角缩放命中
+            RunWindowResizeTests();
+        }
+
+        private static void RunWindowResizeTests()
+        {
+            // 1920×1080 100% 缩放（工作区 1920×1040）：还原窗口约 88% 居中，最小尺寸可缩放
+            var hd = new Rectangle(0, 0, 1920, 1040);
+            var minHd = WindowResizeHelper.ComputeMinimumSize(hd);
+            var normalHd = WindowResizeHelper.ComputeNormalBounds(hd, minHd);
+            var hdOk = hd.Contains(normalHd) && normalHd.Width < hd.Width && normalHd.Height < hd.Height &&
+                       normalHd.X > hd.Left && normalHd.Y > hd.Top &&
+                       minHd.Width <= normalHd.Width && minHd.Height <= normalHd.Height;
+            // 150% 缩放（逻辑工作区约 1280×680）：最小尺寸与还原窗口必须完全落在工作区内，可拖小
+            var scaled = new Rectangle(0, 0, 1280, 680);
+            var minScaled = WindowResizeHelper.ComputeMinimumSize(scaled);
+            var normalScaled = WindowResizeHelper.ComputeNormalBounds(scaled, minScaled);
+            var scaledOk = scaled.Contains(normalScaled) && minScaled.Width <= scaled.Width &&
+                           minScaled.Height <= scaled.Height && normalScaled.Width <= scaled.Width &&
+                           normalScaled.Height <= scaled.Height;
+            // 四边/四角命中（HT 值），窗口内部不误判为缩放
+            var corner = WindowResizeHelper.HitTestResizeEdge(new Point(normalHd.Right - 1, normalHd.Bottom - 1), normalHd.Size, WindowResizeHelper.ResizeGrip);
+            var left = WindowResizeHelper.HitTestResizeEdge(new Point(1, 200), normalHd.Size, WindowResizeHelper.ResizeGrip);
+            var top = WindowResizeHelper.HitTestResizeEdge(new Point(400, 1), normalHd.Size, WindowResizeHelper.ResizeGrip);
+            var inside = WindowResizeHelper.HitTestResizeEdge(new Point(400, 200), normalHd.Size, WindowResizeHelper.ResizeGrip);
+            // 越界目标会被拉回工作区并保证最小尺寸
+            var clamped = WindowResizeHelper.ClampNormalBounds(new Rectangle(-5000, -5000, 300, 200), hd, minHd);
+            var clampOk = hd.Contains(clamped) && clamped.Width >= minHd.Width && clamped.Height >= minHd.Height;
+            Check("窗口可自由调整：屏幕工作区适配尺寸、最小尺寸不超屏、四边/四角缩放命中",
+                hdOk && scaledOk && corner == 17 && left == 10 && top == 12 &&
+                inside == 0 && clampOk,
+                "1920×1040 还原=" + normalHd.Width + "×" + normalHd.Height + "@" + normalHd.X + "," + normalHd.Y +
+                " 最小=" + minHd.Width + "×" + minHd.Height +
+                "；1280×680 还原=" + normalScaled.Width + "×" + normalScaled.Height +
+                " 最小=" + minScaled.Width + "×" + minScaled.Height +
+                "；命中 右下=" + corner + " 左=" + left + " 上=" + top + " 内部=" + inside);
         }
 
         private static void RunMesWorkflowTests(AppServices services, long recipeId)
