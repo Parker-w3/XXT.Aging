@@ -190,8 +190,8 @@ namespace XXT.UI.Forms
             base.OnLoad(e);
             if (!SuppressInitialFullscreen)
             {
-                // 程序打开即全屏（覆盖任务栏，最大化边界为整个屏幕）
-                try { MaximizedBounds = Screen.PrimaryScreen.Bounds; } catch { }
+                // 程序打开即最大化铺满屏幕工作区（保留底部任务栏可见）
+                try { MaximizedBounds = Screen.FromControl(this).WorkingArea; } catch { }
                 WindowState = FormWindowState.Maximized;
             }
             else
@@ -352,7 +352,8 @@ namespace XXT.UI.Forms
             {
                 try
                 {
-                    MaximizedBounds = Screen.FromControl(this).Bounds;
+                    // 最大化边界取当前屏幕工作区，避免遮住任务栏
+                    MaximizedBounds = Screen.FromControl(this).WorkingArea;
                 }
                 catch { }
                 WindowState = FormWindowState.Maximized;

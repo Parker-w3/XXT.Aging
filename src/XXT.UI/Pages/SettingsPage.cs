@@ -60,27 +60,165 @@ namespace XXT.UI.Pages
             LayoutCards();
         }
 
+        private const int SettingsPadX = 18;
+        private const int SettingsFieldH = 32;
+        private const int SettingsGap = 12;
+        private const int BasicCardH = 100;
+        private const int LayoutCardH = 124;
+        private const int RuntimeCardH = 134;
+        private const int MesCardH = 228;
+        private const int DataCardH = 200;
+
         private void LayoutCards()
         {
             if (_cardBasic == null || _layingOut) return;
             _layingOut = true;
             try
             {
-                var width = Math.Max(820, _scroll.ClientSize.Width - 24);
-                var y = 0;
-                var cards = new[] { _cardBasic, _cardLayout, _cardRuntime, _cardMes, _cardData };
-                var heights = new[] { 146, 150, 208, 300, 238 };
-                for (var i = 0; i < cards.Length; i++)
-                {
-                    cards[i].SetBounds(0, y, width, heights[i]);
-                    y += heights[i] + 14;
-                }
-                _btnSave.Location = new Point(0, y + 4);
-                _scroll.AutoScrollMinSize = new Size(0, y + 60);
+                var viewW = Math.Max(0, _scroll.ClientSize.Width);
+                var contentW = Math.Max(1060, Math.Min(1520, viewW - 48));
+                var left = Math.Max(0, (viewW - contentW) / 2);
+                var gap = SettingsGap;
+                var colW = (contentW - gap) / 2;
+                var rightW = contentW - gap - colW;
+                var rightX = left + colW + gap;
+
+                // 左列：基本设置 / 通道布局 / 运行参数
+                var top = 12;
+                var y = top;
+                _cardBasic.SetBounds(left, y, colW, BasicCardH);
+                y += BasicCardH + gap;
+                _cardLayout.SetBounds(left, y, colW, LayoutCardH);
+                y += LayoutCardH + gap;
+                _cardRuntime.SetBounds(left, y, colW, RuntimeCardH);
+                y += RuntimeCardH;
+                var leftBottom = y;
+
+                // 右列：MES 对接 / 数据维护
+                y = top;
+                _cardMes.SetBounds(rightX, y, rightW, MesCardH);
+                y += MesCardH + gap;
+                _cardData.SetBounds(rightX, y, rightW, DataCardH);
+                y += DataCardH;
+                var rightBottom = y;
+
+                var bottom = Math.Max(leftBottom, rightBottom);
+                _btnSave.SetBounds(left, bottom + 14, 132, 40);
+                _scroll.AutoScrollMinSize = new Size(0, bottom + 14 + 40 + 24);
+
+                LayoutCardContents(colW, rightW);
             }
             finally
             {
                 _layingOut = false;
+            }
+        }
+
+        private static void PlaceInline(UILabel label, Control field, int x, int y, int fieldWidth)
+        {
+            label.Location = new Point(x, y + (SettingsFieldH - label.Height) / 2);
+            field.SetBounds(x + label.Width + 8, y, Math.Max(40, fieldWidth), SettingsFieldH);
+        }
+
+        /// <summary>按卡片宽度紧凑排布各字段，避免右侧大面积留白并适配 1920×1080 工作区。</summary>
+        private void LayoutCardContents(int leftW, int rightW)
+        {
+            const int pad = SettingsPadX;
+            const int fieldH = SettingsFieldH;
+            const int swW = 48;
+            const int swH = 22;
+
+            // 基本设置：两列“标签 + 输入框”
+            {
+                var inner = leftW - pad * 2;
+                var g = 16;
+                var half = (inner - g) / 2;
+                var y = 54;
+                PlaceInline(uILabel3, _txtSystemName, pad, y, half - uILabel3.Width - 8);
+                PlaceInline(uILabel4, _txtStationName, pad + half + g, y, half - uILabel4.Width - 8);
+            }
+
+            // 通道布局：库位数 / 每库位行数 / 每库位列数 + 预览
+            {
+                var inner = leftW - pad * 2;
+                var y = 54;
+                var comboW = 78;
+                var g = 16;
+                var x = pad;
+                PlaceInline(uILabel7, _cmbCabinets, x, y, comboW);
+                x = _cmbCabinets.Right + g;
+                PlaceInline(uILabel8, _cmbRows, x, y, comboW);
+                x = _cmbRows.Right + g;
+                PlaceInline(uILabel9, _cmbCols, x, y, comboW);
+                _lblLayoutPreview.SetBounds(pad, y + fieldH + 6, inner, 18);
+            }
+
+            // 运行参数：两个开关一行，刷新间隔一行
+            {
+                var inner = leftW - pad * 2;
+                var y = 54;
+                var g = 16;
+                var half = (inner - g) / 2;
+                uILabel12.Location = new Point(pad, y + (26 - uILabel12.Height) / 2);
+                _swSimulation.SetBounds(pad + half - swW, y + 2, swW, swH);
+                var x2 = pad + half + g;
+                uILabel13.Location = new Point(x2, y + (26 - uILabel13.Height) / 2);
+                _swAutoDemo.SetBounds(x2 + half - swW, y + 2, swW, swH);
+                var y2 = 88;
+                uILabel14.Location = new Point(pad, y2 + (fieldH - uILabel14.Height) / 2);
+                _txtRefresh.SetBounds(pad + uILabel14.Width + 8, y2, 96, fieldH);
+                uILabel15.Location = new Point(_txtRefresh.Right + 10, y2 + (fieldH - uILabel15.Height) / 2);
+            }
+
+            // MES 对接：模式/地址、AppId/AppSecret、工厂/工位/测试连接、结果、4 个开关
+            {
+                var inner = rightW - pad * 2;
+                var y = 54;
+                PlaceInline(uILabel18, _cmbMesMode, pad, y, 132);
+                var x = _cmbMesMode.Right + 18;
+                PlaceInline(uILabel19, _txtMesUrl, x, y, (rightW - pad) - (x + uILabel19.Width + 8));
+
+                y = 92;
+                PlaceInline(uILabel20, _txtAppId, pad, y, 126);
+                x = _txtAppId.Right + 18;
+                PlaceInline(uILabel21, _txtSecret, x, y, (rightW - pad) - (x + uILabel21.Width + 8));
+
+                y = 130;
+                PlaceInline(uILabel22, _txtFactory, pad, y, 88);
+                x = _txtFactory.Right + 18;
+                PlaceInline(uILabel23, _txtMesStation, x, y, 100);
+                uIButton1.SetBounds(_txtMesStation.Right + 16, y, 92, fieldH);
+
+                _lblMesResult.SetBounds(pad, 166, inner, 18);
+
+                var labels = new[] { uILabel24, uILabel25, uILabel26, uILabel27 };
+                var switches = new[] { _swMesAutoUpload, _swMesCheckPrev, _swMesCheckUser, _swMesLenient };
+                var g = 10;
+                var groupW = (inner - g * 3) / 4;
+                for (var i = 0; i < labels.Length; i++)
+                {
+                    var gx = pad + i * (groupW + g);
+                    labels[i].Location = new Point(gx, 192 + (24 - labels[i].Height) / 2);
+                    switches[i].SetBounds(gx + groupW - swW, 192, swW, swH);
+                }
+            }
+
+            // 数据维护：保留天数/清理、采样间隔、CSV 目录/浏览、提示与路径
+            {
+                var inner = rightW - pad * 2;
+                var y = 54;
+                PlaceInline(uILabel30, _txtRetention, pad, y, 70);
+                uIButton2.SetBounds(_txtRetention.Right + 10, y, 108, fieldH);
+                var x2 = uIButton2.Right + 16;
+                PlaceInline(uILabelCsvInterval, _txtCsvInterval, x2, y, 58);
+                uILabelCsvIntervalHint.Location = new Point(_txtCsvInterval.Right + 8, y + (fieldH - uILabelCsvIntervalHint.Height) / 2);
+
+                var y2 = 92;
+                PlaceInline(uILabelCsvDir, _txtCsvDir, pad, y2, (rightW - pad - 8 - 72) - (pad + uILabelCsvDir.Width + 8));
+                _btnCsvBrowse.SetBounds(rightW - pad - 72, y2, 72, fieldH);
+
+                uILabelCsvDirHint.SetBounds(pad, 130, inner, 16);
+                _lblDbPath.SetBounds(pad, 150, inner, 36);
             }
         }
 
@@ -116,7 +254,7 @@ namespace XXT.UI.Pages
             _swMesCheckPrev.Active = settings.GetBool("MesCheckPrevious", true);
             _swMesCheckUser.Active = settings.GetBool("MesCheckUser", false);
             _swMesLenient.Active = !settings.GetBool("MesBlockOnError", false);
-            _lblDbPath.Text = "数据文件：" + AppPaths.DbFile + "　　CSV 目录：" + settings.CsvDirectory;
+            _lblDbPath.Text = "数据文件：" + AppPaths.DbFile + "\r\nCSV 目录：" + settings.CsvDirectory;
         }
 
         private void BrowseCsvDir()
@@ -213,7 +351,7 @@ namespace XXT.UI.Pages
                 Logger.Info("通道布局修改为 " + newCabinets + " 库位 × " + newRows + " 行 × " + newCols + " 列。");
             }
             try { _services.Engine.ReloadCsvSampling(); } catch { }
-            _lblDbPath.Text = "数据文件：" + AppPaths.DbFile + "　　CSV 目录：" + settings.CsvDirectory;
+            _lblDbPath.Text = "数据文件：" + AppPaths.DbFile + "\r\nCSV 目录：" + settings.CsvDirectory;
 
             if (!silent)
             {
