@@ -124,6 +124,12 @@ namespace XXT.UI.Dialogs
                 if (e.RowIndex >= 0 && (e.ColumnIndex == colLimits.Index || e.ColumnIndex == colCan.Index)) _grid.Cursor = Cursors.Hand;
             };
             _grid.CellMouseLeave += delegate { _grid.Cursor = Cursors.Default; };
+            _grid.CurrentCellDirtyStateChanged += delegate
+            {
+                if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            };
+            _grid.CellValueChanged += delegate { RefreshTempChart(); };
+            _txtTarget.TextChanged += delegate { RefreshTempChart(); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
@@ -177,6 +183,8 @@ namespace XXT.UI.Dialogs
                 _txtTolerance.Text = _editing.Tolerance.ToString("0.#", CultureInfo.InvariantCulture);
                 _txtMinutes.Text = _editing.TotalMinutes.ToString();
                 _txtDescription.Text = _editing.Description;
+                _txtBarcodeRule.Text = _editing.BarcodeRule ?? string.Empty;
+                _txtBarcodeLength.Text = _editing.BarcodeLength > 0 ? _editing.BarcodeLength.ToString() : "0";
                 _swEnabled.Active = _editing.Enabled;
                 if (_editing.Steps != null)
                 {
@@ -217,11 +225,14 @@ namespace XXT.UI.Dialogs
                 _txtTolerance.Text = "3";
                 _txtMinutes.Text = "240";
                 _txtDescription.Text = string.Empty;
+                _txtBarcodeRule.Text = string.Empty;
+                _txtBarcodeLength.Text = "0";
                 _swEnabled.Active = true;
                 _steps.Add(new RecipeStepRow { Seq = 1, Name = "恒温老化", DurationSeconds = 3600, SetTemperature = 50, SetVoltage = 24, SetCurrent = 2, LoadOn = true, Remark = string.Empty });
             }
             Renumber();
             _grid.DataSource = _steps;
+            RefreshTempChart();
         }
 
         private RecipeStepRow CurrentRow()
@@ -283,6 +294,7 @@ namespace XXT.UI.Dialogs
             if (_steps.Count > 0) CopyLimits(_steps[_steps.Count - 1], row);
             _steps.Add(row);
             Renumber();
+            RefreshTempChart();
         }
 
         private void RemoveStep()
@@ -294,6 +306,7 @@ namespace XXT.UI.Dialogs
             {
                 _steps.RemoveAt(index);
                 Renumber();
+                RefreshTempChart();
             }
         }
 
@@ -312,6 +325,10 @@ namespace XXT.UI.Dialogs
             if (!double.TryParse(_txtTarget.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out target)) { Ui.Error(this, "目标温度格式不正确。"); return; }
             if (!double.TryParse(_txtTolerance.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out tolerance)) { Ui.Error(this, "温度公差格式不正确。"); return; }
             if (!int.TryParse(_txtMinutes.Text.Trim(), out minutes)) { Ui.Error(this, "总时长格式不正确。"); return; }
+            int barcodeLength;
+            var lengthText = (_txtBarcodeLength.Text ?? string.Empty).Trim();
+            if (lengthText.Length == 0) lengthText = "0";
+            if (!int.TryParse(lengthText, out barcodeLength) || barcodeLength < 0 || barcodeLength > 128) { Ui.Error(this, "条码长度格式不正确（0~128，0 表示不限制）。"); return; }
             if (_steps.Count == 0) { Ui.Error(this, "请至少添加一个老化步骤。"); return; }
 
             _grid.EndEdit();
@@ -320,6 +337,8 @@ namespace XXT.UI.Dialogs
             recipe.Model = _txtModel.Text.Trim();
             recipe.Version = string.IsNullOrWhiteSpace(_txtVersion.Text) ? "V1.0" : _txtVersion.Text.Trim();
             recipe.Description = _txtDescription.Text.Trim();
+            recipe.BarcodeRule = (_txtBarcodeRule.Text ?? string.Empty).Trim();
+            recipe.BarcodeLength = barcodeLength;
             recipe.TargetTemp = target;
             recipe.Tolerance = tolerance;
             recipe.TotalMinutes = minutes;
@@ -363,6 +382,71 @@ namespace XXT.UI.Dialogs
             Result = recipe;
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        /// <summary>按当前步骤表（含循环展开）刷新步骤温度曲线。</summary>
+        private void RefreshTempChart()
+        {
+            if (_tempChart == null || _steps == null) return;
+            double target;
+            if (!double.TryParse((_txtTarget.Text ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out target) || target <= 0) target = 25;
+            _tempChart.SetSteps(BuildChartSteps(_steps, target));
+        }
+
+        /// <summary>与引擎相同的循环展开规则生成曲线数据：循环块内步骤标记 Cycle/LoopCount，便于曲线着色与标注。</summary>
+        private static List<RecipeChartStep> BuildChartSteps(IList<RecipeStepRow> rows, double defaultTemp)
+        {
+            var result = new List<RecipeChartStep>();
+            if (rows == null) return result;
+            var sourceStart = new int[rows.Count];
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (result.Count >= 2000) break;
+                var s = rows[i];
+                sourceStart[i] = result.Count;
+                result.Add(new RecipeChartStep
+                {
+                    Seq = s.Seq,
+                    Name = s.Name ?? string.Empty,
+                    Temp = s.SetTemperature > 0 ? s.SetTemperature : defaultTemp,
+                    DurationSeconds = s.DurationSeconds
+                });
+                var loops = s.LoopCount;
+                if (loops > 1 && s.LoopStartSeq >= 1 && s.LoopStartSeq <= s.Seq)
+                {
+                    var startRow = -1;
+                    for (var k = 0; k < rows.Count; k++)
+                    {
+                        if (rows[k].Seq == s.LoopStartSeq) { startRow = k; break; }
+                    }
+                    var blockStart = startRow >= 0 ? sourceStart[startRow] : sourceStart[i];
+                    if (blockStart < 0 || blockStart > result.Count - 1) blockStart = result.Count - 1;
+                    var block = new List<RecipeChartStep>();
+                    for (var k = blockStart; k < result.Count; k++)
+                    {
+                        result[k].Cycle = 1;
+                        result[k].LoopCount = loops;
+                        block.Add(CloneChartStep(result[k]));
+                    }
+                    for (var rep = 2; rep <= loops && result.Count < 2000; rep++)
+                    {
+                        foreach (var b in block)
+                        {
+                            if (result.Count >= 2000) break;
+                            var c = CloneChartStep(b);
+                            c.Cycle = rep;
+                            c.LoopCount = loops;
+                            result.Add(c);
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static RecipeChartStep CloneChartStep(RecipeChartStep s)
+        {
+            return new RecipeChartStep { Seq = s.Seq, Name = s.Name, Temp = s.Temp, DurationSeconds = s.DurationSeconds, Cycle = s.Cycle, LoopCount = s.LoopCount };
         }
 
         private static void CopyLimits(RecipeStepRow from, RecipeStepRow to)

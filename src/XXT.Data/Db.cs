@@ -137,6 +137,8 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
             EnsureColumn(conn, "Recipes", "MaxHumidity", "REAL NOT NULL DEFAULT 0");
             EnsureColumn(conn, "Recipes", "RequireLit", "INTEGER NOT NULL DEFAULT 0");
             EnsureColumn(conn, "Recipes", "CanActionsJson", "TEXT");
+            EnsureColumn(conn, "Recipes", "BarcodeRule", "TEXT");
+            EnsureColumn(conn, "Recipes", "BarcodeLength", "INTEGER NOT NULL DEFAULT 0");
 
             EnsureColumn(conn, "RecipeSteps", "SetHumidity", "REAL NOT NULL DEFAULT 0");
             EnsureColumn(conn, "RecipeSteps", "LoopStartSeq", "INTEGER NOT NULL DEFAULT 0");
@@ -190,6 +192,8 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
                 Name = "电源适配器高温老化",
                 Model = "XXT-65W",
                 Version = "V1.2",
+                BarcodeRule = "ADAPTER",
+                BarcodeLength = 0,
                 Description = "65W 适配器高温满载老化，温度 65±3℃，总时长 480 分钟。",
                 TargetTemp = 65,
                 Tolerance = 3,
@@ -208,6 +212,8 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
                 Name = "工业电源模块恒温老化",
                 Model = "XXT-120W",
                 Version = "V1.0",
+                BarcodeRule = "PWR",
+                BarcodeLength = 0,
                 Description = "120W 工业电源模块 45℃ 恒温老化，总时长 240 分钟。",
                 TargetTemp = 45,
                 Tolerance = 3,
@@ -226,6 +232,8 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
                 Name = "HUD 老化循环示例（60℃/13.5V/2h）",
                 Model = "Valeo-HUD",
                 Version = "V1.0",
+                BarcodeRule = "HUD",
+                BarcodeLength = 0,
                 Description = "HUD 产品 13.5V/3A 供电老化：预热 10 分钟，恒温老化段循环 4 次（共 2 小时），含 CAN 点亮与读状态指令示例。",
                 TargetTemp = 60,
                 Tolerance = 3,

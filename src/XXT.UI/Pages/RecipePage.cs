@@ -23,6 +23,8 @@ namespace XXT.UI.Pages
         public string ToleranceText { get; set; }
         public string TotalMinutesText { get; set; }
         public string StepCountText { get; set; }
+        public string BarcodeRuleText { get; set; }
+        public string BarcodeLengthText { get; set; }
         public string EnabledText { get; set; }
         public string UpdatedAtText { get; set; }
         public string UpdatedBy { get; set; }
@@ -60,7 +62,6 @@ namespace XXT.UI.Pages
             uIButton2.Click += delegate { AddRecipe(); };
             uIButton3.Click += delegate { EditRecipe(); };
             uIButton4.Click += delegate { DeleteRecipe(); };
-            uIButton5.Click += delegate { ExportCsv(); };
             uIButton6.Click += delegate { ImportProgram(); };
             uIButton7.Click += delegate { ExportProgram(); };
             _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e)
@@ -94,7 +95,8 @@ namespace XXT.UI.Pages
             {
                 if (keyword.Length > 0 &&
                     (r.Name ?? string.Empty).IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0 &&
-                    (r.Model ?? string.Empty).IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    (r.Model ?? string.Empty).IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    (r.BarcodeRule ?? string.Empty).IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                 rows.Add(new RecipeRow
                 {
@@ -106,6 +108,8 @@ namespace XXT.UI.Pages
                     ToleranceText = "±" + r.Tolerance.ToString("0.#"),
                     TotalMinutesText = r.TotalMinutes + " 分钟",
                     StepCountText = (r.Steps == null ? 0 : r.Steps.Count) + " 步",
+                    BarcodeRuleText = string.IsNullOrWhiteSpace(r.BarcodeRule) ? "—" : r.BarcodeRule,
+                    BarcodeLengthText = r.BarcodeLength > 0 ? r.BarcodeLength + " 位" : "不限",
                     EnabledText = r.Enabled ? "启用" : "停用",
                     UpdatedAtText = r.UpdatedAt == DateTime.MinValue ? "—" : r.UpdatedAt.ToString("yyyy-MM-dd HH:mm"),
                     UpdatedBy = string.IsNullOrEmpty(r.UpdatedBy) ? "—" : r.UpdatedBy
@@ -177,26 +181,6 @@ namespace XXT.UI.Pages
             if (!Ui.Confirm(this, "确认删除配方「" + row.Name + "」？删除后不可恢复。")) return;
             _services.Recipes.Delete(row.Id);
             LoadData();
-        }
-
-        private void ExportCsv()
-        {
-            if (_rows == null || _rows.Count == 0)
-            {
-                Ui.Info(this, "当前没有可导出的配方。");
-                return;
-            }
-            using (var dialog = new SaveFileDialog())
-            {
-                dialog.Filter = "CSV 文件 (*.csv)|*.csv";
-                dialog.FileName = "配方清单_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv";
-                dialog.InitialDirectory = AppPaths.ExportDir;
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                var headers = new List<string> { "配方名称", "适用机种", "版本", "目标温度", "公差", "总时长", "步骤数", "状态", "更新时间", "更新人" };
-                var rows = _rows.Select(r => new[] { r.Name, r.Model, r.Version, r.TargetTempText, r.ToleranceText, r.TotalMinutesText, r.StepCountText, r.EnabledText, r.UpdatedAtText, r.UpdatedBy });
-                CsvWriter.Write(dialog.FileName, headers, rows);
-                Ui.Info(this, "已导出到：\n" + dialog.FileName);
-            }
         }
 
         private void ImportProgram()

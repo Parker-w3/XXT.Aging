@@ -125,6 +125,17 @@ namespace XXT.Application
         public IList<string> CanLog { get; set; }
     }
 
+    /// <summary>运行日志条目（界面运行日志列表用：按级别/内容着色）。</summary>
+    public class RunLogItem
+    {
+        public string TimeText { get; set; }
+        /// <summary>日志类别：ALARM=报警/异常（红）、WARN=警告（橙）、OK=成功/完成（绿）、INFO=一般信息（蓝灰）。</summary>
+        public string Kind { get; set; }
+        /// <summary>类别中文标签（报警/警告/成功/信息）。</summary>
+        public string Tag { get; set; }
+        public string Message { get; set; }
+    }
+
     public class EngineSnapshot
     {
         public EngineSnapshot()
@@ -132,12 +143,15 @@ namespace XXT.Application
             Channels = new List<ChannelSnapshot>();
             Trend = new List<TrendPoint>();
             RecentLogs = new List<string>();
+            RecentRunLogs = new List<RunLogItem>();
         }
 
         public DateTime Time { get; set; }
         public IList<ChannelSnapshot> Channels { get; set; }
         public IList<TrendPoint> Trend { get; set; }
         public IList<string> RecentLogs { get; set; }
+        /// <summary>最近运行日志（最新在前，带类别，供主界面运行日志着色显示）。</summary>
+        public IList<RunLogItem> RecentRunLogs { get; set; }
         public int RunningCount { get; set; }
         public int OnlineDevices { get; set; }
         public int DeviceCount { get; set; }

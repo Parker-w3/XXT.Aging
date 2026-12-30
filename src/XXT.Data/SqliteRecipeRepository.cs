@@ -67,9 +67,9 @@ namespace XXT.Data
                 if (recipe.Id <= 0)
                 {
                     using (var cmd = new SQLiteCommand(@"INSERT INTO Recipes(Name,Model,Version,Description,TargetTemp,Tolerance,TotalMinutes,Enabled,UpdatedAt,UpdatedBy,
-MinVoltage,MaxVoltage,MinCurrent,MaxCurrent,MinTemp,MaxTemp,MinHumidity,MaxHumidity,RequireLit,CanActionsJson)
+MinVoltage,MaxVoltage,MinCurrent,MaxCurrent,MinTemp,MaxTemp,MinHumidity,MaxHumidity,RequireLit,CanActionsJson,BarcodeRule,BarcodeLength)
 VALUES(@Name,@Model,@Version,@Description,@TargetTemp,@Tolerance,@TotalMinutes,@Enabled,@UpdatedAt,@UpdatedBy,
-@MinVoltage,@MaxVoltage,@MinCurrent,@MaxCurrent,@MinTemp,@MaxTemp,@MinHumidity,@MaxHumidity,@RequireLit,@CanActionsJson); SELECT last_insert_rowid();", conn))
+@MinVoltage,@MaxVoltage,@MinCurrent,@MaxCurrent,@MinTemp,@MaxTemp,@MinHumidity,@MaxHumidity,@RequireLit,@CanActionsJson,@BarcodeRule,@BarcodeLength); SELECT last_insert_rowid();", conn))
                     {
                         BindRecipe(cmd, recipe);
                         recipe.Id = (long)cmd.ExecuteScalar();
@@ -80,7 +80,7 @@ VALUES(@Name,@Model,@Version,@Description,@TargetTemp,@Tolerance,@TotalMinutes,@
                     using (var cmd = new SQLiteCommand(@"UPDATE Recipes SET Name=@Name,Model=@Model,Version=@Version,Description=@Description,
 TargetTemp=@TargetTemp,Tolerance=@Tolerance,TotalMinutes=@TotalMinutes,Enabled=@Enabled,UpdatedAt=@UpdatedAt,UpdatedBy=@UpdatedBy,
 MinVoltage=@MinVoltage,MaxVoltage=@MaxVoltage,MinCurrent=@MinCurrent,MaxCurrent=@MaxCurrent,MinTemp=@MinTemp,MaxTemp=@MaxTemp,
-MinHumidity=@MinHumidity,MaxHumidity=@MaxHumidity,RequireLit=@RequireLit,CanActionsJson=@CanActionsJson WHERE Id=@Id", conn))
+MinHumidity=@MinHumidity,MaxHumidity=@MaxHumidity,RequireLit=@RequireLit,CanActionsJson=@CanActionsJson,BarcodeRule=@BarcodeRule,BarcodeLength=@BarcodeLength WHERE Id=@Id", conn))
                     {
                         BindRecipe(cmd, recipe);
                         cmd.Parameters.AddWithValue("@Id", recipe.Id);
@@ -238,6 +238,8 @@ VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCur
             cmd.Parameters.AddWithValue("@MaxHumidity", recipe.MaxHumidity);
             cmd.Parameters.AddWithValue("@RequireLit", recipe.RequireLit ? 1 : 0);
             cmd.Parameters.AddWithValue("@CanActionsJson", recipe.CanActionsJson ?? "[]");
+            cmd.Parameters.AddWithValue("@BarcodeRule", recipe.BarcodeRule ?? string.Empty);
+            cmd.Parameters.AddWithValue("@BarcodeLength", recipe.BarcodeLength);
         }
 
         private static Recipe Map(SQLiteDataReader r)
@@ -265,6 +267,8 @@ VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCur
                 MaxHumidity = Dbl(r, "MaxHumidity"),
                 RequireLit = r.GetInt64(r.GetOrdinal("RequireLit")) != 0,
                 CanActionsJson = Str(r, "CanActionsJson"),
+                BarcodeRule = Str(r, "BarcodeRule"),
+                BarcodeLength = (int)r.GetInt64(r.GetOrdinal("BarcodeLength")),
                 Steps = new List<RecipeStep>()
             };
         }
