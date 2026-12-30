@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -82,7 +82,7 @@ namespace XXT.UI.Dialogs
                 uILabel1.Text = "新增用户";
                 _cmbRole.SelectedIndex = 0;
                 _swEnabled.Active = true;
-                _lblPasswordHint.Visible = false;
+                uILabel6.Visible = true;
                 _txtPassword.Visible = true;
             }
             else
@@ -94,8 +94,8 @@ namespace XXT.UI.Dialogs
                 _txtDisplayName.Text = _existing.DisplayName;
                 _cmbRole.SelectedIndex = Math.Max(0, Math.Min(2, (int)_existing.Role));
                 _swEnabled.Active = _existing.Enabled;
+                uILabel6.Visible = false;
                 _txtPassword.Visible = false;
-                _lblPasswordHint.Visible = true;
             }
         }
 

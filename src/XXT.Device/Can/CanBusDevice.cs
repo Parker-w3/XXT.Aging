@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -53,6 +53,10 @@ namespace XXT.Device.Can
         private readonly int _serialBaud;
         private readonly List<NodeDef> _nodes = new List<NodeDef>();
         private readonly List<SignalDef> _signals = new List<SignalDef>();
+        private readonly HashSet<string> _simFailChannels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool _simFailAll;
+        private bool _matrixMode;
+        private string _activeChannel = string.Empty;
         private readonly Dictionary<string, Dictionary<string, CanSignalValue>> _values =
             new Dictionary<string, Dictionary<string, CanSignalValue>>(StringComparer.OrdinalIgnoreCase);
         private ICanAdapter _adapter;
@@ -93,6 +97,13 @@ namespace XXT.Device.Can
                 }
             }
             LoadMapping(cfg);
+            _matrixMode = GetStr(cfg, "mode") != null && string.Equals(GetStr(cfg, "mode"), "matrix", StringComparison.OrdinalIgnoreCase);
+            _simFailAll = GetBool(cfg, "simFailAll", false);
+            var failChannels = cfg["simFailChannels"] as JArray;
+            if (failChannels != null)
+            {
+                foreach (var t in failChannels) _simFailChannels.Add(t.ToString());
+            }
         }
 
         protected override void OnOpen()
@@ -156,6 +167,7 @@ namespace XXT.Device.Can
         {
             if (_simulated)
             {
+                if (_simFailAll || _simFailChannels.Contains(channelName ?? string.Empty)) return new List<CanSignalValue>();
                 if (!_simulatedDataRequested)
                 {
                     _simulatedDataRequested = true;
@@ -194,6 +206,99 @@ namespace XXT.Device.Can
                 list.Add(new CanSignalValue { Name = s.Name, Unit = s.Unit ?? string.Empty });
             }
             return list;
+        }
+
+        /// <summary>矩阵模式（一个 CAN 口接一个库位所有产品，经继电器逐台选通）。</summary>
+        public bool MatrixMode { get { return _matrixMode; } }
+
+        /// <summary>
+        /// 选通通道上下文下发送一帧并可选等待期望应答（继电器矩阵轮询用）：
+        /// 发送期间收到的帧归属到 channelName，避免多台产品同 ID 冲突；仿真模式按 simFailChannels 模拟无应答。
+        /// </summary>
+        public bool SendAndWait(string channelName, string args, string expectRxId, string expectMask, string expectValue, int timeoutMs, out string raw, out string message)
+        {
+            raw = string.Empty;
+            message = null;
+            var old = _activeChannel;
+            _activeChannel = channelName ?? string.Empty;
+            try
+            {
+                CanFrame frame;
+                string error;
+                if (!TryParseSendArgs(args, out frame, out error)) { message = error; return false; }
+                var expect = !string.IsNullOrWhiteSpace(expectRxId);
+                uint expectId = 0;
+                if (expect && !TryParseId(expectRxId, out expectId)) { message = "期望应答 ID 无效: " + expectRxId; return false; }
+                if (_simulated)
+                {
+                    if (_simFailAll || _simFailChannels.Contains(_activeChannel))
+                    {
+                        message = "仿真 CAN：通道 " + _activeChannel + " 无应答";
+                        return false;
+                    }
+                    _txCount++;
+                    message = "CAN 仿真发送 0x" + frame.Id.ToString("X") + "（" + CanSignalCodec.ToHex(frame.Data, frame.Length) + "）" + (expect ? "，仿真应答成功" : string.Empty);
+                    return true;
+                }
+                if (_adapter == null) { message = "CAN 适配器未打开"; return false; }
+                if (!_adapter.Send(frame, out error)) { message = error ?? "CAN 发送失败"; return false; }
+                _txCount++;
+                if (!expect) { message = "已发送 CAN 帧 0x" + frame.Id.ToString("X"); return true; }
+                var mask = ParseHexBytes(expectMask);
+                var value = ParseHexBytes(expectValue);
+                var deadline = DateTime.UtcNow.AddMilliseconds(Math.Max(20, timeoutMs));
+                while (DateTime.UtcNow <= deadline)
+                {
+                    var frames = _adapter.Receive(32);
+                    for (var i = 0; i < frames.Count; i++)
+                    {
+                        var f = frames[i];
+                        DecodeFrame(f);
+                        if (f.Id != expectId) continue;
+                        if (MatchesMask(f, mask, value))
+                        {
+                            raw = CanSignalCodec.ToHex(f.Data, f.Length);
+                            message = "收到应答 0x" + f.Id.ToString("X") + "（" + raw + "）";
+                            return true;
+                        }
+                    }
+                    if (frames.Count == 0) System.Threading.Thread.Sleep(5);
+                }
+                message = "CAN 应答超时（期望 0x" + expectId.ToString("X") + "）";
+                return false;
+            }
+            finally
+            {
+                _activeChannel = old;
+            }
+        }
+
+        private static byte[] ParseHexBytes(string text)
+        {
+            var t = (text ?? string.Empty).Trim();
+            if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) t = t.Substring(2);
+            t = t.Replace(" ", string.Empty).Replace("-", string.Empty);
+            if (t.Length == 0 || t.Length % 2 != 0) return new byte[0];
+            var result = new byte[t.Length / 2];
+            for (var i = 0; i < result.Length; i++)
+            {
+                byte b;
+                if (!byte.TryParse(t.Substring(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b)) return new byte[0];
+                result[i] = b;
+            }
+            return result;
+        }
+
+        private static bool MatchesMask(CanFrame frame, byte[] mask, byte[] value)
+        {
+            if (mask == null || mask.Length == 0) return true;
+            for (var i = 0; i < mask.Length; i++)
+            {
+                var data = i < frame.Length ? frame.Data[i] : (byte)0;
+                var v = i < value.Length ? value[i] : (byte)0;
+                if ((data & mask[i]) != (v & mask[i])) return false;
+            }
+            return true;
         }
 
         /// <summary>是否芯片级仿真模式（界面提示用）。</summary>
@@ -270,9 +375,16 @@ namespace XXT.Device.Can
             try
             {
                 var channels = new List<string>();
-                foreach (var n in _nodes)
+                if (!string.IsNullOrEmpty(_activeChannel))
                 {
-                    if (n.RxId == frame.Id && !string.IsNullOrEmpty(n.Channel)) channels.Add(n.Channel);
+                    channels.Add(_activeChannel);
+                }
+                else
+                {
+                    foreach (var n in _nodes)
+                    {
+                        if (n.RxId == frame.Id && !string.IsNullOrEmpty(n.Channel)) channels.Add(n.Channel);
+                    }
                 }
                 var matched = _signals.Where(s => s.FrameId == frame.Id).ToList();
                 if (matched.Count == 0) return;
@@ -294,7 +406,7 @@ namespace XXT.Device.Can
                     }
                     foreach (var s in matched)
                     {
-                        if (!string.IsNullOrEmpty(s.Channel) && !string.Equals(s.Channel, ch, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (string.IsNullOrEmpty(_activeChannel) && !string.IsNullOrEmpty(s.Channel) && !string.Equals(s.Channel, ch, StringComparison.OrdinalIgnoreCase)) continue;
                         var value = CanSignalCodec.Decode(frame.Data, s.Start, s.Length, s.Signed, s.Scale, s.Offset);
                         map[s.Name] = new CanSignalValue
                         {

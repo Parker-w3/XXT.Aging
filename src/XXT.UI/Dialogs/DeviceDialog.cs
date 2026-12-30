@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -12,6 +12,8 @@ namespace XXT.UI.Dialogs
     {
         private DeviceConfig _existing;
         private readonly DeviceCategory[] _categories = (DeviceCategory[])Enum.GetValues(typeof(DeviceCategory));
+        private readonly ToolTip _driverTip = new ToolTip();
+        private string _paramsHint = string.Empty;
         private bool _loading;
 
         /// <summary>下拉项：值=驱动名（保存用），显示文本=“驱动名 — 简短备注”，方便现场选择。</summary>
@@ -28,10 +30,12 @@ namespace XXT.UI.Dialogs
         private sealed class DriverHelp
         {
             public string Short;
+            public string AddressHint;
+            public string ParamsHint;
             public string Detail;
         }
 
-        /// <summary>各驱动的现场配置说明：列表短备注 + 选中后在“驱动说明”中展示的地址格式/参数键/示例。</summary>
+        /// <summary>各驱动的配置元数据：列表短备注 + 输入框占位提示 + 悬停说明，界面不再放常驻说明段落。</summary>
         private static readonly Dictionary<string, DriverHelp> DriverHelps = CreateDriverHelps();
 
         private static Dictionary<string, DriverHelp> CreateDriverHelps()
@@ -40,62 +44,128 @@ namespace XXT.UI.Dialogs
             d["ModbusTcp"] = new DriverHelp
             {
                 Short = "Modbus TCP（温箱/电源/负载/IO/PLC）",
-                Detail = "Modbus TCP 协议设备，适用温箱、直流电源、电子负载、IO 模块、PLC。\n地址：IP:端口（默认 502），例 192.168.1.31:502。\n参数：unitId、timeoutMs 与寄存器映射（温度/电压/电流/线圈），见下方示例。"
+                AddressHint = "IP:端口，例 192.168.1.31:502",
+                ParamsHint = "{\"unitId\":1,\"timeoutMs\":800,\"tempReg\":0,\"tempScale\":0.1}",
+                Detail = "Modbus TCP：地址 IP:端口（默认 502）；参数 unitId、timeoutMs 与寄存器映射（温度/电压/电流/线圈）。"
             };
             d["SimChamber"] = new DriverHelp
             {
                 Short = "温箱仿真（无需硬件）",
-                Detail = "温湿箱仿真驱动：不连真实硬件，设定温度立即生效，可注入温度尖峰用于演示。\n地址 / 参数：可留空。"
+                AddressHint = "可留空",
+                ParamsHint = "可留空",
+                Detail = "温湿箱仿真驱动：不连真实硬件，设定温度立即生效，可注入温度尖峰。"
             };
             d["SimElectronicLoad"] = new DriverHelp
             {
                 Short = "电子负载仿真",
-                Detail = "电子负载仿真驱动：不连真实硬件，记录拉载状态并可注入过流故障。\n地址 / 参数：可留空。"
+                AddressHint = "可留空",
+                ParamsHint = "可留空",
+                Detail = "电子负载仿真驱动：记录拉载状态并可注入过流故障。"
             };
             d["SimIo"] = new DriverHelp
             {
                 Short = "IO 模块仿真",
-                Detail = "IO 模块仿真驱动（门磁 / 指示灯等开关量）。\n地址 / 参数：可留空。"
+                AddressHint = "可留空",
+                ParamsHint = "可留空",
+                Detail = "IO 模块仿真驱动（门磁 / 指示灯等开关量）。"
             };
             d["SimPlc"] = new DriverHelp
             {
                 Short = "PLC 仿真",
-                Detail = "PLC 仿真驱动（安全回路 / 设备联锁状态点）。\n地址 / 参数：可留空。"
+                AddressHint = "可留空",
+                ParamsHint = "可留空",
+                Detail = "PLC 仿真驱动（安全回路 / 设备联锁状态点）。"
             };
             d["SimPowerSupply"] = new DriverHelp
             {
                 Short = "程控电源仿真（支持回读）",
-                Detail = "程控电源仿真驱动：不连硬件，支持 ON/OFF 输出与电压/电流回读。\n地址 / 参数：可留空。"
+                AddressHint = "可留空",
+                ParamsHint = "可留空",
+                Detail = "程控电源仿真驱动：支持 ON/OFF 输出与电压/电流回读。"
             };
             d["CanSim"] = new DriverHelp
             {
                 Short = "CAN 仿真（产品回读数据）",
-                Detail = "CAN 总线仿真设备：按通道生成产品回读数据（电压/电流/温度/SOC/状态/故障码）。\n地址：virtual（可留空）；参数：可留空。"
+                AddressHint = "virtual（可留空）",
+                ParamsHint = "可留空",
+                Detail = "CAN 总线仿真设备：按通道生成产品回读数据（电压/电流/温度/SOC/状态/故障码）。"
             };
             d["CanZlgUsbCan"] = new DriverHelp
             {
                 Short = "ZLG 经典 USBCAN（ControlCAN.dll）",
-                Detail = "ZLG 传统 USBCAN 卡（ControlCAN.dll，USBCAN-I/II/II+/E-U）。\n地址：0（设备索引）；参数：deviceType(默认4)、canIndex、baud、nodes、signals。\n信号映射例 [{\"channel\":\"A1\",\"rxId\":\"0x181\"}]、[{\"name\":\"电池电压\",\"id\":\"0x181\",\"start\":0,\"length\":16,\"scale\":0.01,\"unit\":\"V\"}]。"
+                AddressHint = "设备索引，例 0",
+                ParamsHint = "{\"deviceType\":4,\"canIndex\":0,\"baud\":500000}",
+                Detail = "ZLG 传统 USBCAN 卡（ControlCAN.dll，USBCAN-I/II/II+/E-U）；参数 deviceType(默认4)、canIndex、baud、nodes、signals。"
             };
             d["CanZlgCanFd"] = new DriverHelp
             {
                 Short = "ZLG USBCANFD（zlgcan.dll）",
-                Detail = "ZLG 新一代 USBCANFD 卡（zlgcan.dll + kerneldlls，随程序发布）。\n地址：0（设备索引）；参数：deviceType(默认42=100U；41=200U；43=MINI)、canIndex、baud、dataBaud、canFd、nodes、signals。\n信号映射同 USBCAN：nodes 的 rxId 与 signals 的 id 对应报文 ID。"
+                AddressHint = "设备索引，例 0",
+                ParamsHint = "{\"deviceType\":42,\"canIndex\":0,\"baud\":500000,\"dataBaud\":2000000,\"canFd\":true}",
+                Detail = "ZLG 新一代 USBCANFD 卡（zlgcan.dll + kerneldlls）；参数 deviceType(默认42=100U；41=200U；43=MINI)、canIndex、baud、dataBaud、canFd、nodes、signals。"
             };
             d["CanPcan"] = new DriverHelp
             {
                 Short = "PEAK PCAN（PCANBasic.dll）",
-                Detail = "PEAK PCAN 卡（PCANBasic.dll，PCAN-USB 等）。\n地址：0x51（PCAN 通道号）；参数：baud(默认500000)、nodes、signals，映射格式同 ZLG。"
+                AddressHint = "PCAN 通道号，例 0x51",
+                ParamsHint = "{\"baud\":500000}",
+                Detail = "PEAK PCAN 卡（PCANBasic.dll，PCAN-USB 等）；参数 baud(默认500000)、nodes、signals，映射格式同 ZLG。"
             };
             d["CanSlcan"] = new DriverHelp
             {
                 Short = "串口 SLCAN（CANable 等）",
-                Detail = "串口 SLCAN 适配器（CANable / candleLight 等 USB-CAN 串口固件）。\n地址：COM3:115200（串口号:串口波特率）；参数：baud(CAN 波特率，默认500000)、nodes、signals。"
+                AddressHint = "COM3:115200（串口:波特率）",
+                ParamsHint = "{\"baud\":500000}",
+                Detail = "串口 SLCAN 适配器（CANable / candleLight 等）；参数 baud(CAN 波特率，默认500000)、nodes、signals。"
             };
             d["ScpiPower"] = new DriverHelp
             {
                 Short = "SCPI 程控电源（网口/串口）",
-                Detail = "通用 SCPI 程控电源（Keysight / Rigol / Chroma / ITECH / GW / UNI-T 等，网口或串口）。\n地址：192.168.1.50:5025（IP:端口）或 COM7:9600（串口:串口波特率）。\n参数：channelMap 多路映射（如 {\"A1\":1,\"A2\":2}）；voltageSet/readVoltage 等命令模板可改，{ch}=路号、{v}=设定值。"
+                AddressHint = "192.168.1.50:5025 或 COM7:9600",
+                ParamsHint = "{\"channelMap\":{\"A1\":1,\"A2\":2}}",
+                Detail = "通用 SCPI 程控电源（Keysight / Rigol / Chroma / ITECH / GW / UNI-T 等）；参数 channelMap 与 voltageSet/readVoltage 等命令模板，{ch}=路号、{v}=设定值。"
+            };
+            d["S7Plc"] = new DriverHelp
+            {
+                Short = "西门子 S7 PLC（S7comm/TCP 102）",
+                AddressHint = "IP:102，例 192.168.1.10:102",
+                ParamsHint = "{\"rack\":0,\"slot\":1,\"timeoutMs\":2000,\"db\":1,\"setpoints\":{\"temp\":{\"byte\":0,\"type\":\"Real\"}},\"limits\":{\"maxTemp\":{\"byte\":40,\"type\":\"Real\"}},\"alarms\":{\"db\":10,\"byte\":0,\"bits\":[{\"bit\":0,\"code\":\"E101\",\"level\":\"Error\",\"text\":\"超温保护\"}]}}",
+                Detail = "西门子 S7 协议（S7-200SMART/300/400/1200/1500，端口 102）：下发配方设定值与上下限到 DB，读取报警字按位解析。参数 rack/slot 及 setpoints/limits/alarms 寄存器映射；S7-1200/1500 需关闭 DB 的优化块访问。实机需按 PLC 点表填写映射。"
+            };
+            d["SimS7Plc"] = new DriverHelp
+            {
+                Short = "西门子 S7 PLC 仿真（限值下发/报警字）",
+                AddressHint = "可留空",
+                ParamsHint = "{\"db\":1,\"setpoints\":{\"temp\":{\"byte\":0,\"type\":\"Real\"}},\"alarms\":{\"db\":10,\"byte\":0,\"bits\":[{\"bit\":0,\"code\":\"E101\",\"level\":\"Error\",\"text\":\"超温保护\"}]}}",
+                Detail = "S7 PLC 仿真：内存 DB 区，支持 WRITE/READ 与 SETBIT 注入报警位；与 S7Plc 使用同一套映射 JSON 与命令，便于无 PLC 时验证限值下发与报警显示。"
+            };
+            d["MatrixSwitch"] = new DriverHelp
+            {
+                Short = "继电器/CAN 选通矩阵（Modbus TCP）",
+                AddressHint = "IP:端口，例 192.168.1.40:502",
+                ParamsHint = "{\"transport\":\"modbusTcp\",\"coilBase\":0,\"settleMs\":10,\"topology\":{\"A1\":0,\"A2\":1}}",
+                Detail = "每库位 CAN 选通继电器矩阵（上位机控制，每次只选通一路）：SELECT:<通道> / OPENALL / READBACK；经 Modbus TCP FC05 写线圈，topology 配置通道→线圈偏移，coilBase 为起始线圈。"
+            };
+            d["SimMatrix"] = new DriverHelp
+            {
+                Short = "CAN 选通矩阵仿真",
+                AddressHint = "可留空",
+                ParamsHint = "可留空",
+                Detail = "继电器矩阵仿真：记录当前选通通道，SELECT/OPENALL/READBACK 立即返回。"
+            };
+            d["AcqModule"] = new DriverHelp
+            {
+                Short = "电压/电流采集模块（Modbus TCP）",
+                AddressHint = "IP:端口，例 192.168.1.41:502",
+                ParamsHint = "{\"transport\":\"modbusTcp\",\"unitId\":1,\"regBase\":0,\"vRegOffset\":0,\"iRegOffset\":1,\"vScale\":0.01,\"iScale\":0.001}",
+                Detail = "电压/电流采集模块（1Hz 级轮询，每模组 32 路）：按通道读取两路保持寄存器（电压/电流）并按倍率换算；寄存器表确定后填 slotMap/regBase/vScale/iScale。"
+            };
+            d["SimAcq"] = new DriverHelp
+            {
+                Short = "电压/电流采集模块仿真（1Hz 级）",
+                AddressHint = "可留空",
+                ParamsHint = "{\"simVoltage\":13.5,\"simCurrent\":1.2,\"simFailChannels\":[]}",
+                Detail = "采集模块仿真：按配置返回固定电压/电流（默认 13.5V/1.2A），可用 simFailChannels 模拟某通道采集失败。"
             };
             return d;
         }
@@ -132,7 +202,7 @@ namespace XXT.UI.Dialogs
                 if (string.Equals(DriverValueAt(i), driverType, StringComparison.OrdinalIgnoreCase))
                 {
                     _cmbDriver.SelectedIndex = i;
-                    UpdateDriverRemark();
+                    UpdateDriverHints();
                     return;
                 }
             }
@@ -144,6 +214,7 @@ namespace XXT.UI.Dialogs
             uIButton1.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             uIButton2.Click += delegate { Save(); };
             _cmbDriver.SelectedIndexChanged += delegate { OnDriverChanged(); };
+            _btnExample.Click += delegate { ApplyParameterExample(); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
@@ -189,7 +260,7 @@ namespace XXT.UI.Dialogs
                 _swEnabled.Active = _existing.Enabled;
             }
             _loading = false;
-            UpdateDriverRemark();
+            UpdateDriverHints();
         }
 
         private string DriverValueAt(int index)
@@ -199,30 +270,38 @@ namespace XXT.UI.Dialogs
             return opt != null ? (opt.Value ?? string.Empty) : ((_cmbDriver.Items[index] ?? string.Empty).ToString());
         }
 
-        /// <summary>刷新“驱动说明”：按当前选择的驱动展示适用设备、通讯地址格式与参数示例。</summary>
-        private void UpdateDriverRemark()
+        /// <summary>
+        /// 刷新驱动相关的输入辅助：通讯地址占位提示随驱动变化，详细说明放进悬停提示；
+        /// 参数示例通过“填入示例”按钮写入，不再在页面堆叠说明文字。
+        /// </summary>
+        private void UpdateDriverHints()
         {
-            if (_lblDriverRemark == null) return;
             var driver = DriverValueAt(_cmbDriver.SelectedIndex);
-            if (string.IsNullOrEmpty(driver))
-            {
-                _lblDriverRemark.Text = "请选择驱动类型。";
-                return;
-            }
-            DriverHelp help;
-            if (DriverHelps.TryGetValue(driver, out help))
-            {
-                _lblDriverRemark.Text = help.Detail;
-            }
-            else
-            {
-                _lblDriverRemark.Text = "驱动 " + driver + "：暂无详细说明，请按设备手册填写通讯地址与 JSON 参数。";
-            }
+            DriverHelp help = null;
+            if (!string.IsNullOrEmpty(driver)) DriverHelps.TryGetValue(driver, out help);
+            _txtAddress.Watermark = help != null && !string.IsNullOrEmpty(help.AddressHint) ? help.AddressHint : "按设备手册填写";
+            _paramsHint = help != null && !string.IsNullOrEmpty(help.ParamsHint) ? help.ParamsHint : "JSON，可留空";
+            var hasExample = !string.IsNullOrEmpty(_paramsHint) && _paramsHint != "可留空";
+            _btnExample.Visible = hasExample;
+            _driverTip.SetToolTip(_cmbDriver, help != null ? help.Detail : "选择驱动类型");
+            _driverTip.SetToolTip(_txtAddress, help != null ? "地址：" + help.AddressHint : string.Empty);
+            _driverTip.SetToolTip(_txtParameters, hasExample ? "示例：" + _paramsHint : "可留空");
+            _driverTip.SetToolTip(_btnExample, hasExample ? "填入参数示例：" + _paramsHint : string.Empty);
+        }
+
+        private void ApplyParameterExample()
+        {
+            if (string.IsNullOrEmpty(_paramsHint) || _paramsHint == "可留空") return;
+            _txtParameters.Text = _paramsHint;
+            _txtParameters.SelectionStart = 0;
+            _txtParameters.SelectionLength = 0;
+            _txtParameters.Focus();
+            _lblError.Text = " ";
         }
 
         private void OnDriverChanged()
         {
-            UpdateDriverRemark();
+            UpdateDriverHints();
             if (_loading) return;
             var driver = DriverValueAt(_cmbDriver.SelectedIndex);
             if (string.Equals(driver, "ModbusTcp", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace((_txtParameters.Text ?? string.Empty).Trim()))
@@ -269,7 +348,7 @@ namespace XXT.UI.Dialogs
             var address = (_txtAddress.Text ?? string.Empty).Trim();
             if (address.Length == 0 && driver.IndexOf("Sim", StringComparison.OrdinalIgnoreCase) < 0)
             {
-                _lblError.Text = "该驱动需要填写通讯地址（例如 192.168.1.31:502）。";
+                _lblError.Text = "请填写通讯地址。";
                 _txtAddress.Focus();
                 return;
             }

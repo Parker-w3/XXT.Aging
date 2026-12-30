@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -44,7 +44,7 @@ namespace XXT.UI.Pages
             _leftCard.Resize += delegate { LayoutLeftCard(); };
             _rightCard.Resize += delegate
             {
-                _txtLog.SetBounds(14, 62, Math.Max(50, _rightCard.Width - 28), Math.Max(50, _rightCard.Height - 76));
+                _txtLog.SetBounds(14, 42, Math.Max(50, _rightCard.Width - 28), Math.Max(50, _rightCard.Height - 56));
             };
             _timer = new Timer { Interval = 1200 };
             _timer.Tick += delegate { RefreshMetrics(); };
@@ -67,7 +67,7 @@ namespace XXT.UI.Pages
         {
             _cmbDevice.Width = Math.Max(100, _leftCard.Width - 36);
             _lblResult.Width = Math.Max(100, _leftCard.Width - 36);
-            _lblMetrics.Width = Math.Max(100, _leftCard.Width - 36);
+            _lblMetrics.SetBounds(18, 284, Math.Max(100, _leftCard.Width - 36), Math.Max(80, _leftCard.Height - 302));
         }
 
         protected override void OnLayout(LayoutEventArgs e)
@@ -80,7 +80,7 @@ namespace XXT.UI.Pages
             _leftCard.SetBounds(0, 0, leftWidth, h);
             _rightCard.SetBounds(leftWidth + 14, 0, Math.Max(200, w - leftWidth - 14), h);
             LayoutLeftCard();
-            _txtLog.SetBounds(14, 62, Math.Max(50, _rightCard.Width - 28), Math.Max(50, _rightCard.Height - 76));
+            _txtLog.SetBounds(14, 42, Math.Max(50, _rightCard.Width - 28), Math.Max(50, _rightCard.Height - 56));
         }
 
         public void OnActivated()

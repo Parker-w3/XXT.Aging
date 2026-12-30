@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using XXT.Device.Can;
@@ -30,6 +30,15 @@ namespace XXT.Device
             Register("CanSlcan", cfg => new CanBusDevice(cfg));
             // 通用 SCPI 程控电源（TCP/LAN 或 串口）
             Register("ScpiPower", cfg => new ScpiPowerDevice(cfg));
+            // 西门子 S7 PLC（S7comm over TCP）与仿真
+            Register("S7Plc", cfg => new S7PlcDevice(cfg));
+            Register("SimS7Plc", cfg => new SimS7Plc(cfg));
+            // CAN/继电器选通矩阵（上位机控制，每次选通一路）
+            Register("MatrixSwitch", cfg => new MatrixSwitchDevice(cfg));
+            Register("SimMatrix", cfg => new MatrixSwitchDevice(cfg));
+            // 电压/电流采集模块（1Hz 级轮询）与仿真
+            Register("AcqModule", cfg => new AcqModuleDevice(cfg));
+            Register("SimAcq", cfg => new AcqModuleDevice(cfg));
         }
 
         public static void Register(string driverType, Func<DeviceConfig, DeviceBase> factory)

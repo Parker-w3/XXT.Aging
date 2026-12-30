@@ -74,6 +74,10 @@ namespace XXT.Application
         public bool Simulation { get { return GetBool("Simulation", true); } }
         public bool AutoDemo { get { return GetBool("AutoDemo", true); } }
         public int RefreshIntervalMs { get { return Math.Max(200, GetInt("RefreshIntervalMs", 1000)); } }
+        /// <summary>通讯失败后的额外重试次数（指令下发/CAN 收发/PLC 读写），默认 3；重试后仍失败判不良。</summary>
+        public int CommRetries { get { return Clamp(GetInt("CommRetries", 3), 0, 10); } }
+        /// <summary>是否接入温控箱；现场无温箱时关闭（不要求温箱、不判定温度、不下发温箱指令）。</summary>
+        public bool ChamberEnabled { get { return GetBool("ChamberEnabled", true); } }
         public int DataRetentionDays { get { return Math.Max(1, GetInt("DataRetentionDays", 180)); } }
 
         /// <summary>产品数据 CSV 保存目录（可配置）：留空默认 data\csv；相对路径基于程序目录。</summary>
