@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using XXT.Domain;
@@ -29,6 +29,7 @@ namespace XXT.Data
                     foreach (var recipe in list)
                     {
                         recipe.Steps = LoadSteps(conn, recipe.Id);
+                        recipe.NormalizeLegacy();
                     }
                 }
             }
@@ -48,7 +49,11 @@ namespace XXT.Data
                         if (r.Read()) recipe = Map(r);
                     }
                 }
-                if (recipe != null) recipe.Steps = LoadSteps(conn, recipe.Id);
+                if (recipe != null)
+                {
+                    recipe.Steps = LoadSteps(conn, recipe.Id);
+                    recipe.NormalizeLegacy();
+                }
                 return recipe;
             }
         }
@@ -61,8 +66,10 @@ namespace XXT.Data
             {
                 if (recipe.Id <= 0)
                 {
-                    using (var cmd = new SQLiteCommand(@"INSERT INTO Recipes(Name,Model,Version,Description,TargetTemp,Tolerance,TotalMinutes,Enabled,UpdatedAt,UpdatedBy)
-VALUES(@Name,@Model,@Version,@Description,@TargetTemp,@Tolerance,@TotalMinutes,@Enabled,@UpdatedAt,@UpdatedBy); SELECT last_insert_rowid();", conn))
+                    using (var cmd = new SQLiteCommand(@"INSERT INTO Recipes(Name,Model,Version,Description,TargetTemp,Tolerance,TotalMinutes,Enabled,UpdatedAt,UpdatedBy,
+MinVoltage,MaxVoltage,MinCurrent,MaxCurrent,MinTemp,MaxTemp,MinHumidity,MaxHumidity,RequireLit,CanActionsJson)
+VALUES(@Name,@Model,@Version,@Description,@TargetTemp,@Tolerance,@TotalMinutes,@Enabled,@UpdatedAt,@UpdatedBy,
+@MinVoltage,@MaxVoltage,@MinCurrent,@MaxCurrent,@MinTemp,@MaxTemp,@MinHumidity,@MaxHumidity,@RequireLit,@CanActionsJson); SELECT last_insert_rowid();", conn))
                     {
                         BindRecipe(cmd, recipe);
                         recipe.Id = (long)cmd.ExecuteScalar();
@@ -71,7 +78,9 @@ VALUES(@Name,@Model,@Version,@Description,@TargetTemp,@Tolerance,@TotalMinutes,@
                 else
                 {
                     using (var cmd = new SQLiteCommand(@"UPDATE Recipes SET Name=@Name,Model=@Model,Version=@Version,Description=@Description,
-TargetTemp=@TargetTemp,Tolerance=@Tolerance,TotalMinutes=@TotalMinutes,Enabled=@Enabled,UpdatedAt=@UpdatedAt,UpdatedBy=@UpdatedBy WHERE Id=@Id", conn))
+TargetTemp=@TargetTemp,Tolerance=@Tolerance,TotalMinutes=@TotalMinutes,Enabled=@Enabled,UpdatedAt=@UpdatedAt,UpdatedBy=@UpdatedBy,
+MinVoltage=@MinVoltage,MaxVoltage=@MaxVoltage,MinCurrent=@MinCurrent,MaxCurrent=@MaxCurrent,MinTemp=@MinTemp,MaxTemp=@MaxTemp,
+MinHumidity=@MinHumidity,MaxHumidity=@MaxHumidity,RequireLit=@RequireLit,CanActionsJson=@CanActionsJson WHERE Id=@Id", conn))
                     {
                         BindRecipe(cmd, recipe);
                         cmd.Parameters.AddWithValue("@Id", recipe.Id);
@@ -92,8 +101,12 @@ TargetTemp=@TargetTemp,Tolerance=@Tolerance,TotalMinutes=@TotalMinutes,Enabled=@
                         seq++;
                         step.Seq = seq;
                         step.RecipeId = recipe.Id;
-                        using (var cmd = new SQLiteCommand(@"INSERT INTO RecipeSteps(RecipeId,Seq,Name,DurationSeconds,SetTemperature,SetVoltage,SetCurrent,LoadOn,Remark)
-VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCurrent,@LoadOn,@Remark)", conn))
+                        using (var cmd = new SQLiteCommand(@"INSERT INTO RecipeSteps(RecipeId,Seq,Name,DurationSeconds,SetTemperature,SetVoltage,SetCurrent,LoadOn,Remark,
+SetHumidity,LoopStartSeq,LoopCount,ChannelScope,CanEnable,
+MinVoltage,MaxVoltage,MinCurrent,MaxCurrent,MinTemp,MaxTemp,MinHumidity,MaxHumidity,RequireLit,CanActionsJson)
+VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCurrent,@LoadOn,@Remark,
+@SetHumidity,@LoopStartSeq,@LoopCount,@ChannelScope,@CanEnable,
+@MinVoltage,@MaxVoltage,@MinCurrent,@MaxCurrent,@MinTemp,@MaxTemp,@MinHumidity,@MaxHumidity,@RequireLit,@CanActionsJson)", conn))
                         {
                             cmd.Parameters.AddWithValue("@RecipeId", recipe.Id);
                             cmd.Parameters.AddWithValue("@Seq", step.Seq);
@@ -104,6 +117,21 @@ VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCur
                             cmd.Parameters.AddWithValue("@SetCurrent", step.SetCurrent);
                             cmd.Parameters.AddWithValue("@LoadOn", step.LoadOn ? 1 : 0);
                             cmd.Parameters.AddWithValue("@Remark", step.Remark ?? string.Empty);
+                            cmd.Parameters.AddWithValue("@SetHumidity", step.SetHumidity);
+                            cmd.Parameters.AddWithValue("@LoopStartSeq", step.LoopStartSeq);
+                            cmd.Parameters.AddWithValue("@LoopCount", step.LoopCount);
+                            cmd.Parameters.AddWithValue("@ChannelScope", step.ChannelScope ?? string.Empty);
+                            cmd.Parameters.AddWithValue("@CanEnable", step.CanEnable ? 1 : 0);
+                            cmd.Parameters.AddWithValue("@MinVoltage", step.MinVoltage);
+                            cmd.Parameters.AddWithValue("@MaxVoltage", step.MaxVoltage);
+                            cmd.Parameters.AddWithValue("@MinCurrent", step.MinCurrent);
+                            cmd.Parameters.AddWithValue("@MaxCurrent", step.MaxCurrent);
+                            cmd.Parameters.AddWithValue("@MinTemp", step.MinTemp);
+                            cmd.Parameters.AddWithValue("@MaxTemp", step.MaxTemp);
+                            cmd.Parameters.AddWithValue("@MinHumidity", step.MinHumidity);
+                            cmd.Parameters.AddWithValue("@MaxHumidity", step.MaxHumidity);
+                            cmd.Parameters.AddWithValue("@RequireLit", step.RequireLit ? 1 : 0);
+                            cmd.Parameters.AddWithValue("@CanActionsJson", step.CanActionsJson ?? "[]");
                             cmd.ExecuteNonQuery();
                         }
                     }
@@ -144,21 +172,48 @@ VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCur
                     {
                         steps.Add(new RecipeStep
                         {
-                            Id = r.GetInt64(0),
-                            RecipeId = r.GetInt64(1),
-                            Seq = (int)r.GetInt64(2),
-                            Name = r.IsDBNull(3) ? string.Empty : r.GetString(3),
-                            DurationSeconds = (int)r.GetInt64(4),
-                            SetTemperature = r.GetDouble(5),
-                            SetVoltage = r.GetDouble(6),
-                            SetCurrent = r.GetDouble(7),
-                            LoadOn = r.GetInt64(8) != 0,
-                            Remark = r.IsDBNull(9) ? string.Empty : r.GetString(9)
+                            Id = r.GetInt64(r.GetOrdinal("Id")),
+                            RecipeId = r.GetInt64(r.GetOrdinal("RecipeId")),
+                            Seq = (int)r.GetInt64(r.GetOrdinal("Seq")),
+                            Name = Str(r, "Name"),
+                            DurationSeconds = (int)r.GetInt64(r.GetOrdinal("DurationSeconds")),
+                            SetTemperature = Dbl(r, "SetTemperature"),
+                            SetVoltage = Dbl(r, "SetVoltage"),
+                            SetCurrent = Dbl(r, "SetCurrent"),
+                            LoadOn = r.GetInt64(r.GetOrdinal("LoadOn")) != 0,
+                            Remark = Str(r, "Remark"),
+                            SetHumidity = Dbl(r, "SetHumidity"),
+                            LoopStartSeq = (int)r.GetInt64(r.GetOrdinal("LoopStartSeq")),
+                            LoopCount = (int)r.GetInt64(r.GetOrdinal("LoopCount")),
+                            ChannelScope = Str(r, "ChannelScope"),
+                            CanEnable = r.GetInt64(r.GetOrdinal("CanEnable")) != 0,
+                            MinVoltage = Dbl(r, "MinVoltage"),
+                            MaxVoltage = Dbl(r, "MaxVoltage"),
+                            MinCurrent = Dbl(r, "MinCurrent"),
+                            MaxCurrent = Dbl(r, "MaxCurrent"),
+                            MinTemp = Dbl(r, "MinTemp"),
+                            MaxTemp = Dbl(r, "MaxTemp"),
+                            MinHumidity = Dbl(r, "MinHumidity"),
+                            MaxHumidity = Dbl(r, "MaxHumidity"),
+                            RequireLit = r.GetInt64(r.GetOrdinal("RequireLit")) != 0,
+                            CanActionsJson = Str(r, "CanActionsJson")
                         });
                     }
                 }
             }
             return steps;
+        }
+
+        private static string Str(SQLiteDataReader r, string column)
+        {
+            var i = r.GetOrdinal(column);
+            return r.IsDBNull(i) ? string.Empty : r.GetString(i);
+        }
+
+        private static double Dbl(SQLiteDataReader r, string column)
+        {
+            var i = r.GetOrdinal(column);
+            return r.IsDBNull(i) ? 0 : r.GetDouble(i);
         }
 
         private static void BindRecipe(SQLiteCommand cmd, Recipe recipe)
@@ -173,23 +228,43 @@ VALUES(@RecipeId,@Seq,@Name,@DurationSeconds,@SetTemperature,@SetVoltage,@SetCur
             cmd.Parameters.AddWithValue("@Enabled", recipe.Enabled ? 1 : 0);
             cmd.Parameters.AddWithValue("@UpdatedAt", DateUtil.ToDb(recipe.UpdatedAt));
             cmd.Parameters.AddWithValue("@UpdatedBy", recipe.UpdatedBy ?? string.Empty);
+            cmd.Parameters.AddWithValue("@MinVoltage", recipe.MinVoltage);
+            cmd.Parameters.AddWithValue("@MaxVoltage", recipe.MaxVoltage);
+            cmd.Parameters.AddWithValue("@MinCurrent", recipe.MinCurrent);
+            cmd.Parameters.AddWithValue("@MaxCurrent", recipe.MaxCurrent);
+            cmd.Parameters.AddWithValue("@MinTemp", recipe.MinTemp);
+            cmd.Parameters.AddWithValue("@MaxTemp", recipe.MaxTemp);
+            cmd.Parameters.AddWithValue("@MinHumidity", recipe.MinHumidity);
+            cmd.Parameters.AddWithValue("@MaxHumidity", recipe.MaxHumidity);
+            cmd.Parameters.AddWithValue("@RequireLit", recipe.RequireLit ? 1 : 0);
+            cmd.Parameters.AddWithValue("@CanActionsJson", recipe.CanActionsJson ?? "[]");
         }
 
         private static Recipe Map(SQLiteDataReader r)
         {
             return new Recipe
             {
-                Id = r.GetInt64(0),
-                Name = r.IsDBNull(1) ? string.Empty : r.GetString(1),
-                Model = r.IsDBNull(2) ? string.Empty : r.GetString(2),
-                Version = r.IsDBNull(3) ? string.Empty : r.GetString(3),
-                Description = r.IsDBNull(4) ? string.Empty : r.GetString(4),
-                TargetTemp = r.GetDouble(5),
-                Tolerance = r.GetDouble(6),
-                TotalMinutes = (int)r.GetInt64(7),
-                Enabled = r.GetInt64(8) != 0,
-                UpdatedAt = DateUtil.FromDb(r.IsDBNull(9) ? null : r.GetString(9)),
-                UpdatedBy = r.IsDBNull(10) ? string.Empty : r.GetString(10),
+                Id = r.GetInt64(r.GetOrdinal("Id")),
+                Name = Str(r, "Name"),
+                Model = Str(r, "Model"),
+                Version = Str(r, "Version"),
+                Description = Str(r, "Description"),
+                TargetTemp = Dbl(r, "TargetTemp"),
+                Tolerance = Dbl(r, "Tolerance"),
+                TotalMinutes = (int)r.GetInt64(r.GetOrdinal("TotalMinutes")),
+                Enabled = r.GetInt64(r.GetOrdinal("Enabled")) != 0,
+                UpdatedAt = DateUtil.FromDb(r.IsDBNull(r.GetOrdinal("UpdatedAt")) ? null : r.GetString(r.GetOrdinal("UpdatedAt"))),
+                UpdatedBy = Str(r, "UpdatedBy"),
+                MinVoltage = Dbl(r, "MinVoltage"),
+                MaxVoltage = Dbl(r, "MaxVoltage"),
+                MinCurrent = Dbl(r, "MinCurrent"),
+                MaxCurrent = Dbl(r, "MaxCurrent"),
+                MinTemp = Dbl(r, "MinTemp"),
+                MaxTemp = Dbl(r, "MaxTemp"),
+                MinHumidity = Dbl(r, "MinHumidity"),
+                MaxHumidity = Dbl(r, "MaxHumidity"),
+                RequireLit = r.GetInt64(r.GetOrdinal("RequireLit")) != 0,
+                CanActionsJson = Str(r, "CanActionsJson"),
                 Steps = new List<RecipeStep>()
             };
         }

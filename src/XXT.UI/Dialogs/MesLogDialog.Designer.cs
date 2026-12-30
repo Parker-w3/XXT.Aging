@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Sunny.UI;
@@ -17,7 +17,6 @@ namespace XXT.UI.Dialogs
         private UILabel uILabel3;
         private UILabel _lblCount;
         private UIDataGridView _gridLog;
-        private UILabel _lblHint;
         private UIButton _btnClear;
         private UIButton _btnClose;
         private System.Windows.Forms.DataGridViewTextBoxColumn colTimeText;
@@ -64,7 +63,6 @@ namespace XXT.UI.Dialogs
             this.uILabel3 = new UILabel();
             this._lblCount = new UILabel();
             this._gridLog = new UIDataGridView();
-            this._lblHint = new UILabel();
             this._btnClear = new UIButton();
             this._btnClose = new UIButton();
             this.colTimeText = new System.Windows.Forms.DataGridViewTextBoxColumn();
@@ -134,7 +132,7 @@ namespace XXT.UI.Dialogs
             this.roundedPanel2.Size = new System.Drawing.Size(1008, 366);
             this.roundedPanel2.Accent = System.Drawing.Color.FromArgb(35, 125, 146);
             this.uILabel3.Name = "uILabel3";
-            this.uILabel3.Text = "最近交互记录（自动记录每次 CheckSn / 校验 / 上传 / 过站 等调用）";
+            this.uILabel3.Text = "最近交互记录";
             this.uILabel3.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.6F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabel3.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             this.uILabel3.BackColor = System.Drawing.Color.White;
@@ -222,14 +220,6 @@ namespace XXT.UI.Dialogs
             this.colMessage.ReadOnly = true;
             this.colMessage.Tag = 100;
             this._gridLog.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] { this.colTimeText, this.colStage, this.colAction, this.colTarget, this.colResultText, this.colMessage });
-            this._lblHint.Name = "_lblHint";
-            this._lblHint.Text = "最多保留 300 条；每次 MES 调用同时写入运行日志，可在设备调试页查看。";
-            this._lblHint.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
-            this._lblHint.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
-            this._lblHint.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
-            this._lblHint.Location = new System.Drawing.Point(18, 622);
-            this._lblHint.Size = new System.Drawing.Size(700, 18);
-            this._lblHint.StyleCustomMode = true;
             this._btnClear.Name = "_btnClear";
             this._btnClear.Text = "清空记录";
             this._btnClear.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.8F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
@@ -268,7 +258,6 @@ namespace XXT.UI.Dialogs
             this.roundedPanel2.Controls.Add(this.uILabel3);
             this.roundedPanel2.Controls.Add(this._lblCount);
             this.roundedPanel2.Controls.Add(this._gridLog);
-            this.Controls.Add(this._lblHint);
             this.Controls.Add(this._btnClear);
             this.Controls.Add(this._btnClose);
             ((System.ComponentModel.ISupportInitialize)(this._gridLog)).EndInit();

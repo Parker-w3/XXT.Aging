@@ -43,7 +43,6 @@ namespace XXT.UI.Forms
         {
             public string Key;
             public string Title;
-            public string Subtitle;
             public string Glyph;
             public UserRole MinRole;
         }
@@ -248,19 +247,19 @@ namespace XXT.UI.Forms
 
         private void DefinePages()
         {
-            AddPage("dashboard", "运行监控", "多通道老化状态与实时温度趋势", "\uE80F", UserRole.Operator);
-            AddPage("recipes", "配方管理", "维护老化工艺配方与分步参数", "\uE8A5", UserRole.Engineer);
-            AddPage("devices", "设备管理", "设备配置、通讯状态与指标监视", "\uE90F", UserRole.Engineer);
-            AddPage("reports", "数据报表", "查询测试记录并导出报表", "\uE7C3", UserRole.Operator);
-            AddPage("alarms", "报警记录", "查看与确认设备及工艺报警", "\uE7BA", UserRole.Operator);
-            AddPage("debug", "设备调试", "单设备指令下发与通讯日志", "\uE945", UserRole.Operator);
-            AddPage("users", "用户权限", "账号、角色与密码管理", "\uE77B", UserRole.Admin);
-            AddPage("settings", "系统设置", "运行参数、通道布局、MES 对接与数据维护", "\uE713", UserRole.Admin);
+            AddPage("dashboard", "运行监控", "\uE80F", UserRole.Operator);
+            AddPage("recipes", "配方管理", "\uE8A5", UserRole.Engineer);
+            AddPage("devices", "设备管理", "\uE90F", UserRole.Engineer);
+            AddPage("reports", "数据报表", "\uE7C3", UserRole.Operator);
+            AddPage("alarms", "报警记录", "\uE7BA", UserRole.Operator);
+            AddPage("debug", "设备调试", "\uE945", UserRole.Operator);
+            AddPage("users", "用户权限", "\uE77B", UserRole.Admin);
+            AddPage("settings", "系统设置", "\uE713", UserRole.Admin);
         }
 
-        private void AddPage(string key, string title, string subtitle, string glyph, UserRole minRole)
+        private void AddPage(string key, string title, string glyph, UserRole minRole)
         {
-            _metas[key] = new PageMeta { Key = key, Title = title, Subtitle = subtitle, Glyph = glyph, MinRole = minRole };
+            _metas[key] = new PageMeta { Key = key, Title = title, Glyph = glyph, MinRole = minRole };
             _navOrder.Add(key);
         }
 
@@ -308,7 +307,6 @@ namespace XXT.UI.Forms
                 var tabKey = key;
                 tab.Click += delegate { SelectPage(tabKey); };
             }
-            _lblSubtitle.BringToFront();
         }
 
         private void LayoutMenuBar()
@@ -324,8 +322,6 @@ namespace XXT.UI.Forms
                 tab.SetBounds(x, 0, width, 36);
                 x += width;
             }
-            var subX = x + 24;
-            _lblSubtitle.SetBounds(subX, 0, Math.Max(0, _menuBar.Width - subX - 14), 36);
         }
 
         // ---------------- 生命周期与布局 ----------------
@@ -437,8 +433,6 @@ namespace XXT.UI.Forms
                 tab.Active = true;
                 _activeTab = tab;
             }
-            _lblSubtitle.Text = meta.Subtitle;
-
             var activated = page as IPageActivated;
             if (activated != null) activated.OnActivated();
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Sunny.UI;
@@ -26,7 +26,6 @@ namespace XXT.UI.Forms
         private MenuTab tabDebug;
         private MenuTab tabUsers;
         private MenuTab tabSettings;
-        private UILabel _lblSubtitle;
         private Panel _pageHost;
 
         /// <summary>设计器生成的界面初始化代码，请在 Visual Studio 设计器中编辑本界面。</summary>
@@ -52,7 +51,6 @@ namespace XXT.UI.Forms
             this.tabDebug = new MenuTab();
             this.tabUsers = new MenuTab();
             this.tabSettings = new MenuTab();
-            this._lblSubtitle = new UILabel();
             this._pageHost = new Panel();
             this.Name = "MainForm";
             this.Text = "XXT 老化测试系统";
@@ -181,14 +179,6 @@ namespace XXT.UI.Forms
             this.tabSettings.Size = new System.Drawing.Size(84, 36);
             this.tabSettings.TabIndex = 7;
             this.tabSettings.Text = "系统设置";
-            this._lblSubtitle.Name = "_lblSubtitle";
-            this._lblSubtitle.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
-            this._lblSubtitle.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
-            this._lblSubtitle.BackColor = System.Drawing.Color.FromArgb(247, 248, 249);
-            this._lblSubtitle.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this._lblSubtitle.Location = new System.Drawing.Point(730, 0);
-            this._lblSubtitle.Size = new System.Drawing.Size(696, 36);
-            this._lblSubtitle.StyleCustomMode = true;
             this._pageHost.Name = "_pageHost";
             this._pageHost.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._pageHost.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
@@ -214,7 +204,6 @@ namespace XXT.UI.Forms
             this._menuBar.Controls.Add(this.tabDebug);
             this._menuBar.Controls.Add(this.tabUsers);
             this._menuBar.Controls.Add(this.tabSettings);
-            this._menuBar.Controls.Add(this._lblSubtitle);
             this.Controls.Add(this._pageHost);
             this.ResumeLayout(false);
             this.PerformLayout();

@@ -227,6 +227,368 @@ namespace XXT.Host
 
             // 14. 窗口可自由调整：屏幕工作区适配尺寸、最小尺寸不超屏、四边/四角缩放命中
             RunWindowResizeTests();
+
+            // 15. 新增：程序模型（湿度/循环/限值/CAN 指令）、判定与不良、PLC 下发/报警、无温箱、采集/矩阵仿真
+            RunNewFeatureTests(services, root);
+        }
+
+        private static void RunNewFeatureTests(AppServices services, string root)
+        {
+            var settings = services.Settings;
+            settings.Set("AutoDemo", "false");
+            settings.Set("Simulation", "true");
+            settings.Set("ChamberEnabled", "true");
+            settings.Set("CommRetries", "3");
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+
+            // A1：HUD 种子配方（湿度字段/循环/限值/CAN 指令）
+            var all = services.Recipes.GetAll(true);
+            var hud = all.FirstOrDefault(r => (r.Name ?? string.Empty).Contains("HUD"));
+            var hudOk = hud != null && hud.Steps != null && hud.Steps.Count == 3
+                        && hud.Steps.Any(st => st.LoopCount == 4 && st.LoopStartSeq == 2)
+                        && hud.Steps.Any(st => st.MinVoltage > 0 && st.MaxVoltage > 0)
+                        && hud.Steps.Any(st => st.RequireLit)
+                        && hud.Steps.Any(st => !string.IsNullOrEmpty(st.CanActionsJson) && st.CanActionsJson.Contains("\"FrameId\""));
+            Check("程序模型：HUD 循环示例配方（步骤级循环/限值/CAN 指令）", hudOk,
+                hud == null ? "未找到 HUD 配方" : "步骤=" + hud.Steps.Count + "，步骤限值=" + string.Join(" / ", hud.Steps.Select(st => st.MinVoltage + "~" + st.MaxVoltage + "V").ToArray()) + "，CAN指令步骤数=" + hud.Steps.Count(st => !string.IsNullOrEmpty(st.CanActionsJson) && st.CanActionsJson != "[]"));
+
+            // 循环/限值校验
+            long badLoopId; string loopErr;
+            var badLoop = new Recipe
+            {
+                Name = "自检-非法循环", Model = "SELFTEST", TargetTemp = 50, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep>
+                {
+                    new RecipeStep { Seq = 1, Name = "A", DurationSeconds = 60, SetTemperature = 50 },
+                    new RecipeStep { Seq = 2, Name = "B", DurationSeconds = 60, SetTemperature = 50, LoopStartSeq = 5, LoopCount = 2 }
+                }
+            };
+            badLoopId = services.Recipes.Save(badLoop, "admin", out loopErr);
+            var badLimit = new Recipe { Name = "自检-非法限值", Model = "SELFTEST", TargetTemp = 50, TotalMinutes = 10, Enabled = true, MinVoltage = 15, MaxVoltage = 12, Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "A", DurationSeconds = 60, SetTemperature = 50 } } };
+            long badLimitId; string limitErr;
+            badLimitId = services.Recipes.Save(badLimit, "admin", out limitErr);
+            Check("配方校验：非法循环起始/上下限颠倒被拒绝", badLoopId == 0 && badLimitId == 0 && !string.IsNullOrEmpty(loopErr) && !string.IsNullOrEmpty(limitErr),
+                (loopErr ?? string.Empty) + " / " + (limitErr ?? string.Empty));
+
+            // A2/A4：循环展开 + CAN 点亮指令 + 限值判定 + 记录
+            var loopRecipe = new Recipe
+            {
+                Name = "自检-循环点亮判定", Model = "SELFTEST", Version = "T1.0", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                MinVoltage = 12.8, MaxVoltage = 14.2, MinCurrent = 0.2, MaxCurrent = 3.2, RequireLit = true,
+                CanActionsJson = "[{\"Seq\":1,\"Name\":\"点亮指令\",\"StepSeq\":2,\"Timing\":\"Enter\",\"FrameId\":\"0x101\",\"DataHex\":\"0100\",\"ExpectRxId\":\"0x181\",\"TimeoutMs\":50,\"MarkLit\":true,\"FailOnTimeout\":true},{\"Seq\":2,\"Name\":\"读状态\",\"StepSeq\":2,\"Timing\":\"Periodic\",\"FrameId\":\"0x102\",\"DataHex\":\"00\",\"ExpectRxId\":\"0x182\",\"TimeoutMs\":50,\"FailOnTimeout\":true},{\"Seq\":3,\"Name\":\"下电指令\",\"StepSeq\":0,\"Timing\":\"Exit\",\"FrameId\":\"0x103\",\"DataHex\":\"00\",\"FailOnTimeout\":false}]",
+                Steps = new List<RecipeStep>
+                {
+                    new RecipeStep { Seq = 1, Name = "预热", DurationSeconds = 120, SetTemperature = 50, SetVoltage = 13.5, SetCurrent = 1.0, LoadOn = false },
+                    new RecipeStep { Seq = 2, Name = "循环老化", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true, LoopStartSeq = 2, LoopCount = 3 },
+                    new RecipeStep { Seq = 3, Name = "下电", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 0, SetCurrent = 0, LoadOn = false }
+                }
+            };
+            string err;
+            var loopId = services.Recipes.Save(loopRecipe, "admin", out err);
+            var loopStarted = services.Engine.StartChannel(0, "LOOPTEST0001", loopId, "admin");
+            ChannelSnapshot loopFinal = null;
+            for (var i = 0; i < 60; i++)
+            {
+                services.Engine.TickOnce();
+                var snap = services.Engine.CurrentSnapshot();
+                loopFinal = snap.Channels.FirstOrDefault(ch => ch.Index == 0);
+                if (loopFinal != null && (loopFinal.State == ChannelState.Pass || loopFinal.State == ChannelState.Fail || loopFinal.State == ChannelState.Fault)) break;
+            }
+            var loopRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "LOOPTEST0001", null).FirstOrDefault();
+            var loopPass = loopStarted && loopFinal != null && loopFinal.State == ChannelState.Pass && loopFinal.StepCount == 5
+                           && loopFinal.LitText == "已点亮" && loopFinal.HasMeasuredVoltage && Math.Abs(loopFinal.MeasuredVoltage - 13.5) < 0.01
+                           && loopRecord != null && loopRecord.Result == TestResult.Pass && Math.Abs(loopRecord.AvgVoltage - 13.5) < 0.01
+                           && !string.IsNullOrEmpty(loopRecord.ExtraJson) && loopRecord.ExtraJson.Contains("已点亮");
+            Check("循环程序展开(3 次→5 步)+CAN 点亮+电压/电流限值判定+记录", loopPass,
+                loopFinal == null ? "无快照" : "状态=" + loopFinal.StateText + "，步骤数=" + loopFinal.StepCount + "，点亮=" + loopFinal.LitText + "，实测V=" + loopFinal.MeasuredVoltage + "，不良=" + loopFinal.FailReason + "，记录=" + (loopRecord == null ? "无" : loopRecord.Result + "/V=" + loopRecord.AvgVoltage));
+
+            // PLC：限值下发（DB1 字节 20 = MinVoltage 12.8 → 414CCCCD）与报警字解析
+            var plc = services.DeviceManager.DevicesOf(DeviceCategory.Plc).FirstOrDefault(d => d.DriverType == "SimS7Plc");
+            string plcMsg = null;
+            var plcReadOk = plc != null && plc.Execute("READ", "db=1;byte=20;len=4", out plcMsg) && (plcMsg ?? string.Empty).Contains("414CCCCD");
+            var pushOk = services.Engine.Plc.PushCount > 0;
+            Check("PLC 设定值/上下限下发（S7 映射写入 DB）", plcReadOk && pushOk,
+                "读回=" + plcMsg + "，下发次数=" + services.Engine.Plc.PushCount + "，摘要=" + services.Engine.Plc.LastPushSummary
+                + "，PLC设备=" + string.Join(",", services.DeviceManager.DevicesOf(DeviceCategory.Plc).Select(d => d.Name + ":" + d.DriverType + ":" + d.State).ToArray())
+                + "，错误=" + services.Engine.Plc.LastError);
+
+            if (plc != null)
+            {
+                var before = services.Alarms.Query(null, null, 500).Count(a => a.Source == "PLC" && a.Message.Contains("E101"));
+                plc.Execute("SETBIT", "db=10;byte=0;bit=0;value=1", out plcMsg);
+                services.Engine.Plc.PollAlarms();
+                services.Engine.Plc.PollAlarms();
+                var afterSet = services.Alarms.Query(null, null, 500).Count(a => a.Source == "PLC" && a.Message.Contains("E101"));
+                plc.Execute("SETBIT", "db=10;byte=0;bit=0;value=0", out plcMsg);
+                services.Engine.Plc.PollAlarms();
+                var activeAfterClear = services.Engine.Plc.ActiveAlarmCodes.Contains("E101");
+                plc.Execute("SETBIT", "db=10;byte=0;bit=0;value=1", out plcMsg);
+                services.Engine.Plc.PollAlarms();
+                var afterReset = services.Alarms.Query(null, null, 500).Count(a => a.Source == "PLC" && a.Message.Contains("E101"));
+                Check("PLC 报警字解析显示：置位产生报警(来源 PLC)、不重复、恢复后可再次触发", afterSet == before + 1 && !activeAfterClear && afterReset == before + 2,
+                    "置位后=" + afterSet + "，清零后激活=" + activeAfterClear + "，再次置位=" + afterReset + "（初始=" + before + "）");
+            }
+            else Check("PLC 报警字解析显示", false, "未找到 SimS7Plc 设备");
+
+            // A2：限值越限直接判不良
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var limitRecipe = new Recipe
+            {
+                Name = "自检-电压越限", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                MinVoltage = 14.0, MaxVoltage = 14.8,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "老化", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+            };
+            var limitId = services.Recipes.Save(limitRecipe, "admin", out err);
+            var limitStarted = services.Engine.StartChannel(1, "LIMITTEST0001", limitId, "admin");
+            ChannelSnapshot limitFinal = null;
+            for (var i = 0; i < 20; i++)
+            {
+                services.Engine.TickOnce();
+                limitFinal = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 1);
+                if (limitFinal != null && (limitFinal.State == ChannelState.Pass || limitFinal.State == ChannelState.Fail || limitFinal.State == ChannelState.Fault)) break;
+            }
+            var limitRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "LIMITTEST0001", null).FirstOrDefault();
+            var limitFailOk = limitStarted && limitFinal != null && limitFinal.State == ChannelState.Fail && (limitFinal.FailReason ?? string.Empty).Contains("电压")
+                              && limitRecord != null && limitRecord.Result == TestResult.Fail && (limitRecord.FailReason ?? string.Empty).Contains("电压");
+            Check("限值判定：电压低于下限立即判不良并记录原因", limitFailOk,
+                limitFinal == null ? "无快照" : "状态=" + limitFinal.StateText + "，原因=" + limitFinal.FailReason + "，记录=" + (limitRecord == null ? "无" : limitRecord.Result + "/" + limitRecord.FailReason));
+
+            // A4：CAN 无应答（重试 3 次）直接判不良
+            var canCfg = services.Devices.GetConfigs().FirstOrDefault(dc => string.Equals(dc.DriverType, "CanSim", StringComparison.OrdinalIgnoreCase));
+            var canFailOk = false;
+            string canDetail = "未找到 CAN 仿真设备";
+            if (canCfg != null)
+            {
+                var oldParams = canCfg.Parameters;
+                try
+                {
+                    canCfg.Parameters = "{\"simFailChannels\":[\"A3\"]}";
+                    services.Devices.SaveConfig(canCfg);
+                    services.Devices.Reload();
+                    for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+                    var canRecipe = new Recipe
+                    {
+                        Name = "自检-CAN无应答", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                        CanActionsJson = "[{\"Seq\":1,\"Name\":\"点亮指令\",\"StepSeq\":1,\"Timing\":\"Enter\",\"FrameId\":\"0x101\",\"DataHex\":\"0100\",\"ExpectRxId\":\"0x181\",\"TimeoutMs\":50,\"MarkLit\":true,\"FailOnTimeout\":true}]",
+                        Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "老化", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+                    };
+                    var canId = services.Recipes.Save(canRecipe, "admin", out err);
+                    var canStarted = services.Engine.StartChannel(2, "CANFAIL0001", canId, "admin");
+                    ChannelSnapshot canFinal = null;
+                    for (var i = 0; i < 20; i++)
+                    {
+                        services.Engine.TickOnce();
+                        canFinal = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 2);
+                        if (canFinal != null && (canFinal.State == ChannelState.Pass || canFinal.State == ChannelState.Fail || canFinal.State == ChannelState.Fault)) break;
+                    }
+                    var canRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "CANFAIL0001", null).FirstOrDefault();
+                    canFailOk = canStarted && canFinal != null && canFinal.State == ChannelState.Fail && (canFinal.FailReason ?? string.Empty).Contains("CAN 通讯失败")
+                                && canFinal.LitText == "点亮失败" && canRecord != null && canRecord.Result == TestResult.Fail;
+                    canDetail = canFinal == null ? "无快照" : "状态=" + canFinal.StateText + "，原因=" + canFinal.FailReason + "，点亮=" + canFinal.LitText;
+                }
+                finally
+                {
+                    canCfg.Parameters = oldParams;
+                    services.Devices.SaveConfig(canCfg);
+                    services.Devices.Reload();
+                }
+            }
+            Check("CAN 通讯失败重试后判不良（点亮失败/记录）", canFailOk, canDetail);
+
+            // A5：采集模块/矩阵仿真设备
+            var acq = services.DeviceManager.DevicesOf(DeviceCategory.PowerMeter).FirstOrDefault();
+            string payload = null;
+            var acqOk = acq != null && acq.Readback("A1", out payload) && payload != null && payload.Contains("V=13.50") && payload.Contains("I=1.20");
+            var matrix = services.DeviceManager.DevicesOf(DeviceCategory.Other).FirstOrDefault(d => d.DriverType == "SimMatrix");
+            string mm = null;
+            var matrixOk = matrix != null && matrix.Execute("SELECT", "A1", out mm) && matrix.Execute("READBACK", null, out mm) && mm.Contains("A1") && matrix.Execute("OPENALL", null, out mm);
+            Check("采集模块/矩阵驱动（仿真）：1Hz 级回读与选通/断开", acqOk && matrixOk, "回读=" + payload + "，矩阵=" + mm);
+
+            // 无温箱运行（ChamberEnabled=false）：不要求温箱、不判定温度
+            settings.Set("ChamberEnabled", "false");
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var noChamberRecipe = new Recipe
+            {
+                Name = "自检-无温箱", Model = "SELFTEST", TargetTemp = 60, Tolerance = 3, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "老化", DurationSeconds = 120, SetTemperature = 60, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+            };
+            var ncId = services.Recipes.Save(noChamberRecipe, "admin", out err);
+            var ncStarted = services.Engine.StartChannel(3, "NOCHAMBER0001", ncId, "admin");
+            ChannelSnapshot ncFinal = null;
+            for (var i = 0; i < 20; i++)
+            {
+                services.Engine.TickOnce();
+                ncFinal = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 3);
+                if (ncFinal != null && (ncFinal.State == ChannelState.Pass || ncFinal.State == ChannelState.Fail || ncFinal.State == ChannelState.Fault)) break;
+            }
+            var ncRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "NOCHAMBER0001", null).FirstOrDefault();
+            Check("无温箱模式：不依赖温箱完成测试并按电参数/时间判定", ncStarted && ncFinal != null && ncFinal.State == ChannelState.Pass && ncRecord != null && ncRecord.Result == TestResult.Pass,
+                ncFinal == null ? "无快照" : "状态=" + ncFinal.StateText + "，温度=" + ncFinal.CurrentTemp + "，原因=" + ncFinal.FailReason);
+            settings.Set("ChamberEnabled", "true");
+
+            // 手动上传 MES：已完成通道重新上传并记录结果
+            string mesManualMsg;
+            var mesManualOk = services.Engine.ManualMesUpload(3, "admin", out mesManualMsg);
+            var mesSnap = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 3);
+            Check("手动上传 MES：已完成通道可重新上传并显示结果", mesManualOk && mesManualMsg == "MES已上传" && mesSnap != null && mesSnap.LastMesStatus == "MES已上传",
+                "结果=" + mesManualOk + "，消息=" + mesManualMsg + "，状态=" + (mesSnap == null ? "无" : mesSnap.LastMesStatus));
+
+            // 步骤级限值：每步限值可不同（第 1 步 12.5~15V 通过，第 2 步 14.0~15V 越限判不良）
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var stepLimitRecipe = new Recipe
+            {
+                Name = "自检-步骤限值", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep>
+                {
+                    new RecipeStep { Seq = 1, Name = "低压段", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true, MinVoltage = 12.5, MaxVoltage = 15.0 },
+                    new RecipeStep { Seq = 2, Name = "高压段", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true, MinVoltage = 14.0, MaxVoltage = 15.0 }
+                }
+            };
+            var stepLimitId = services.Recipes.Save(stepLimitRecipe, "admin", out err);
+            var stepLimitStarted = services.Engine.StartChannel(0, "STEPLIMIT0001", stepLimitId, "admin");
+            ChannelSnapshot stepLimitFinal = null;
+            for (var i = 0; i < 20; i++)
+            {
+                services.Engine.TickOnce();
+                stepLimitFinal = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 0);
+                if (stepLimitFinal != null && (stepLimitFinal.State == ChannelState.Pass || stepLimitFinal.State == ChannelState.Fail || stepLimitFinal.State == ChannelState.Fault)) break;
+            }
+            var stepLimitRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "STEPLIMIT0001", null).FirstOrDefault();
+            Check("步骤级限值：第 1 步通过、第 2 步按本步限值判不良并记录步骤号", stepLimitStarted && stepLimitFinal != null && stepLimitFinal.State == ChannelState.Fail
+                && (stepLimitFinal.FailReason ?? string.Empty).Contains("步骤 2") && (stepLimitFinal.FailReason ?? string.Empty).Contains("电压")
+                && stepLimitRecord != null && stepLimitRecord.Result == TestResult.Fail,
+                stepLimitFinal == null ? "无快照" : "状态=" + stepLimitFinal.StateText + "，原因=" + stepLimitFinal.FailReason);
+
+            // 清除单个不良
+            string clearErr;
+            var clearOneOk = services.Engine.ClearFailChannel(0, out clearErr);
+            var afterClearOne = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 0);
+            Check("清除单个不良：仅复位不良通道为空闲", clearOneOk && afterClearOne != null && afterClearOne.State == ChannelState.Idle,
+                "结果=" + clearOneOk + "，错误=" + clearErr + "，状态=" + (afterClearOne == null ? "无" : afterClearOne.StateText));
+
+            // 步骤级 CAN 指令：每步进入时发送各自报文，留存最近交互
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var stepCanRecipe = new Recipe
+            {
+                Name = "自检-步骤CAN", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep>
+                {
+                    new RecipeStep { Seq = 1, Name = "上电点亮", DurationSeconds = 240, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true,
+                        CanActionsJson = "[{\"Seq\":1,\"Name\":\"S1点亮\",\"Timing\":\"Enter\",\"FrameId\":\"0x111\",\"DataHex\":\"0100\",\"ExpectRxId\":\"0x191\",\"TimeoutMs\":50,\"MarkLit\":true,\"FailOnTimeout\":true}]" },
+                    new RecipeStep { Seq = 2, Name = "读状态", DurationSeconds = 240, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true,
+                        CanActionsJson = "[{\"Seq\":1,\"Name\":\"S2读状态\",\"Timing\":\"Enter\",\"FrameId\":\"0x112\",\"DataHex\":\"00\",\"ExpectRxId\":\"0x192\",\"TimeoutMs\":50,\"FailOnTimeout\":true}]" }
+                }
+            };
+            var stepCanId = services.Recipes.Save(stepCanRecipe, "admin", out err);
+            var stepCanStarted = services.Engine.StartChannel(1, "STEPCAN0001", stepCanId, "admin");
+            ChannelDetail stepCanDetail = null;
+            for (var i = 0; i < 10; i++)
+            {
+                services.Engine.TickOnce();
+                stepCanDetail = services.Engine.GetChannelDetail(1);
+                if (stepCanDetail != null && stepCanDetail.CanLog != null && stepCanDetail.CanLog.Any(l => l.Contains("S2读状态"))) break;
+            }
+            var stepCanLog = stepCanDetail == null || stepCanDetail.CanLog == null ? string.Empty : string.Join(" | ", stepCanDetail.CanLog.ToArray());
+            Check("步骤级 CAN 指令：进入各步骤分别发送本步报文并留存最近交互", stepCanStarted && stepCanDetail != null
+                && stepCanLog.Contains("S1点亮") && stepCanLog.Contains("S2读状态") && stepCanDetail.Channel.LitText == "已点亮",
+                "留存=" + stepCanLog);
+
+            // 无产品 / 禁用 / 启用状态与拦截；清除所有不良
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var anyRecipeId = services.Recipes.GetEnabled().First().Id;
+            string stateErr;
+            var noProdOk = services.Engine.SetNoProduct(2, out stateErr);
+            var noProdSnap = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 2);
+            var noProdStartBlocked = !services.Engine.StartChannel(2, null, anyRecipeId, "admin");
+            var noProdLoadBlocked = !services.Engine.LoadProduct(2, "NOPROD0001", "admin", out stateErr);
+            var enableFromNoProd = services.Engine.EnableChannel(2, out stateErr);
+            var disabledOk = services.Engine.SetDisabled(3, out stateErr);
+            var disabledSnap = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 3);
+            var disabledStartBlocked = !services.Engine.StartChannel(3, null, anyRecipeId, "admin");
+            var disabledLoadBlocked = !services.Engine.LoadProduct(3, "DISABLED0001", "admin", out stateErr);
+            var enableFromDisabled = services.Engine.EnableChannel(3, out stateErr);
+            var afterEnable = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 3);
+            Check("位置状态：无产品/已禁用独立显示且拦截启动与扫码，位置启用恢复空闲",
+                noProdOk && noProdSnap != null && noProdSnap.State == ChannelState.NoProduct && noProdSnap.StateText == "无产品"
+                && noProdStartBlocked && noProdLoadBlocked && enableFromNoProd
+                && disabledOk && disabledSnap != null && disabledSnap.State == ChannelState.Disabled && disabledSnap.StateText == "已禁用"
+                && disabledStartBlocked && disabledLoadBlocked && enableFromDisabled && afterEnable != null && afterEnable.State == ChannelState.Idle,
+                "无产品=" + (noProdSnap == null ? "无" : noProdSnap.StateText) + "，禁用=" + (disabledSnap == null ? "无" : disabledSnap.StateText) + "，启用后=" + (afterEnable == null ? "无" : afterEnable.StateText));
+
+            // 清除所有不良
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var failRecipe = new Recipe
+            {
+                Name = "自检-批量不良", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "老化", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true, MinVoltage = 14.5, MaxVoltage = 15.5 } }
+            };
+            var failId = services.Recipes.Save(failRecipe, "admin", out err);
+            services.Engine.StartChannel(0, "ALLFAIL0001", failId, "admin");
+            services.Engine.StartChannel(1, "ALLFAIL0002", failId, "admin");
+            for (var i = 0; i < 12; i++)
+            {
+                services.Engine.TickOnce();
+                var sn = services.Engine.CurrentSnapshot().Channels;
+                if (sn.Count(c => c.State == ChannelState.Fail) >= 2) break;
+            }
+            string clearAllErr;
+            var cleared = services.Engine.ClearAllFail(out clearAllErr);
+            var afterClearAll = services.Engine.CurrentSnapshot().Channels;
+            Check("清除所有不良：批量复位不良通道为空闲", cleared >= 2 && afterClearAll.Count(c => c.State == ChannelState.Fail) == 0,
+                "清除数量=" + cleared + "，剩余不良=" + afterClearAll.Count(c => c.State == ChannelState.Fail));
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+
+            // 库位启动 -> 暂停 -> 继续 -> 停止；运行通道计数（含暂停）
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var pauseRecipe = new Recipe
+            {
+                Name = "自检-暂停停止", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 60, Enabled = true,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "长时老化", DurationSeconds = 3600, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+            };
+            var pauseRecipeId = services.Recipes.Save(pauseRecipe, "admin", out err);
+            var ps0 = services.Engine.StartChannel(0, "PAUSETEST0001", pauseRecipeId, "admin");
+            var ps1 = services.Engine.StartChannel(1, "PAUSETEST0002", pauseRecipeId, "admin");
+            for (var i = 0; i < 3; i++) services.Engine.TickOnce();
+            var snapRun = services.Engine.CurrentSnapshot();
+            var elapsedBeforePause = snapRun.Channels[0].ElapsedSeconds;
+            var runCountOk = snapRun.RunningCount >= 2 && snapRun.Channels[0].State == ChannelState.Running && elapsedBeforePause > 0;
+            int pausedCount;
+            var pausedByCab = services.Engine.PauseCabinet(0, out pausedCount);
+            var snapPaused = services.Engine.CurrentSnapshot();
+            for (var i = 0; i < 3; i++) services.Engine.TickOnce();
+            var snapPaused2 = services.Engine.CurrentSnapshot();
+            var pausedOk = pausedByCab >= 2 && snapPaused.Channels[0].State == ChannelState.Paused && snapPaused.Channels[0].StateText == "已暂停"
+                           && snapPaused2.Channels[0].ElapsedSeconds == snapPaused.Channels[0].ElapsedSeconds
+                           && snapPaused2.RunningCount >= 2;
+            int resumedCount;
+            var resumedByCab = services.Engine.ResumeCabinet(0, out resumedCount);
+            for (var i = 0; i < 2; i++) services.Engine.TickOnce();
+            var snapResumed = services.Engine.CurrentSnapshot();
+            var resumedOk = resumedByCab >= 2 && snapResumed.Channels[0].State == ChannelState.Running
+                            && snapResumed.Channels[0].ElapsedSeconds > snapPaused2.Channels[0].ElapsedSeconds;
+            // 单通道暂停/继续
+            var onePause = services.Engine.PauseChannel(0) && services.Engine.CurrentSnapshot().Channels[0].State == ChannelState.Paused;
+            var oneResume = services.Engine.ResumeChannel(0) && services.Engine.CurrentSnapshot().Channels[0].State == ChannelState.Running;
+            string stopErr;
+            var stoppedByCab = services.Engine.StopCabinet(0, out stopErr);
+            var snapStopped = services.Engine.CurrentSnapshot();
+            var stoppedOk = stoppedByCab >= 2 && snapStopped.Channels[0].State == ChannelState.Idle && snapStopped.Channels[1].State == ChannelState.Idle
+                            && snapStopped.RunningCount == 0;
+            Check("库位启动/暂停/继续/停止：运行计数正确、暂停冻结计时、继续恢复计时、停止全部复位",
+                ps0 && ps1 && runCountOk && pausedOk && resumedOk && onePause && oneResume && stoppedOk,
+                "运行计数=" + snapRun.RunningCount + "，启动后已运行=" + elapsedBeforePause + "s，暂停数=" + pausedCount + "，暂停后状态=" + snapPaused2.Channels[0].StateText
+                + "，继续数=" + resumedCount + "，继续后已运行=" + snapResumed.Channels[0].ElapsedSeconds + "s，停止数=" + stoppedByCab + "，停止后=" + snapStopped.Channels[0].StateText);
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+
+            // 程序文件导入导出
+            var progFile = Path.Combine(root, "selftest_loop.xprog.json");
+            services.Recipes.ExportProgram(services.Recipes.GetById(loopId), progFile);
+            string importErr;
+            var imported = services.Recipes.ImportProgram(progFile, out importErr);
+            Check("程序文件 .xprog.json 导出/导入往返", imported != null && imported.Steps != null && imported.Steps.Count == 3
+                && imported.Steps.Any(st => st.RequireLit) && imported.Steps.Any(st => st.MinVoltage > 0)
+                && imported.Steps.Any(st => !string.IsNullOrEmpty(st.CanActionsJson) && st.CanActionsJson.Contains("点亮指令")),
+                imported == null ? importErr : "步骤=" + imported.Steps.Count + "，步骤限值=" + string.Join(" / ", imported.Steps.Select(st => st.MinVoltage + "~" + st.MaxVoltage + "V").ToArray()));
         }
 
         private static void RunWindowResizeTests()

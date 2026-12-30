@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -262,8 +262,8 @@ namespace XXT.UI.Pages
             _cmbCsvX.Items.Clear();
             _clCsvColumns.Items.Clear();
             _csvColumnLoading = false;
-            _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, "暂无历史 CSV 数据（运行测试后自动生成，或点击「打开 CSV…」）");
-            if (_lblCsvInfo != null) _lblCsvInfo.Text = "CSV 目录：" + (dir ?? string.Empty) + "（暂无 CSV 文件）";
+            _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, "暂无 CSV 数据");
+            if (_lblCsvInfo != null) _lblCsvInfo.Text = "CSV 目录：" + (dir ?? string.Empty) + " · 暂无 CSV 文件";
         }
 
         private void OpenCsvWithDialog()
@@ -599,7 +599,7 @@ namespace XXT.UI.Pages
             if (IsDisposed || _csvChart == null) return;
             if (_csvDoc == null || _csvDoc.Rows.Count == 0)
             {
-                _csvChart.SetSeries(null, CsvAxisKind.Category, DateTime.MinValue, "请选择 CSV 文件查看数据");
+                _csvChart.SetSeries(null, CsvAxisKind.Category, DateTime.MinValue, "请选择 CSV 文件");
                 return;
             }
             var items = new List<CsvColumnItem>();
@@ -610,7 +610,7 @@ namespace XXT.UI.Pages
             }
             if (items.Count == 0)
             {
-                _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, "请在右侧勾选需要绘图的列（Y 轴）");
+                _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, "请勾选 Y 轴列");
                 return;
             }
             var xIdx = _cmbCsvX.SelectedIndex;

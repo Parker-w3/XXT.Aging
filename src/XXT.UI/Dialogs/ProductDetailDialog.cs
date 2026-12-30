@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -163,7 +163,7 @@ namespace XXT.UI.Dialogs
             {
                 new KeyValuePair<string, string>("产品条码", string.IsNullOrEmpty(ch.Sn) ? "—" : ch.Sn),
                 new KeyValuePair<string, string>("位置", ch.Name + " · " + ch.Cabinet + " · " + d.SlotText),
-                new KeyValuePair<string, string>("当前状态", ch.StateText + (string.IsNullOrEmpty(ch.Message) ? string.Empty : " · " + ch.Message)),
+                new KeyValuePair<string, string>("当前状态", ch.StateText + (string.IsNullOrEmpty(ch.LitText) ? string.Empty : " · " + ch.LitText) + (string.IsNullOrEmpty(ch.Message) ? string.Empty : " · " + ch.Message)),
                 new KeyValuePair<string, string>("配方 / 机型", (string.IsNullOrEmpty(ch.RecipeName) ? "—" : ch.RecipeName) + " / " + (string.IsNullOrEmpty(ch.Model) ? "—" : ch.Model)),
                 new KeyValuePair<string, string>("MES 工单", string.IsNullOrEmpty(ch.WorkOrder) ? "—" : ch.WorkOrder),
                 new KeyValuePair<string, string>("操作员", string.IsNullOrEmpty(d.Operator) ? "—" : d.Operator),
@@ -171,7 +171,9 @@ namespace XXT.UI.Dialogs
                 new KeyValuePair<string, string>("当前步骤", ch.StepCount > 0 ? "(" + (Math.Min(ch.StepIndex, ch.StepCount - 1) + 1) + "/" + ch.StepCount + ") " + ch.StepName : "—"),
                 new KeyValuePair<string, string>("温度设定", ch.TargetTemp > 0 ? "SV " + ch.TargetTemp.ToString("0.0") + "℃ · 允许 ±" + d.Tolerance.ToString("0.0") + "℃" : "—"),
                 new KeyValuePair<string, string>("工艺上限 / 硬限", d.UpperLimit.ToString("0.0") + "℃ / " + d.HardLimit.ToString("0.0") + "℃"),
-                new KeyValuePair<string, string>("电参数", d.SetVoltage.ToString("0.0") + "V / " + d.SetCurrent.ToString("0.00") + "A · 拉载 " + (d.LoadOn ? "开" : "关"))
+                new KeyValuePair<string, string>("电参数", "设定 " + d.SetVoltage.ToString("0.0") + "V/" + d.SetCurrent.ToString("0.00") + "A · 实测 "
+                    + (ch.HasMeasuredVoltage ? ch.MeasuredVoltage.ToString("0.00") + "V" : "—") + "/" + (ch.HasMeasuredCurrent ? ch.MeasuredCurrent.ToString("0.000") + "A" : "—")
+                    + " · 拉载 " + (d.LoadOn ? "开" : "关"))
             };
             _info.SetItems(items);
 
@@ -182,7 +184,7 @@ namespace XXT.UI.Dialogs
                 _stepSignature = stepSig;
                 _gridSteps.DataSource = new BindingList<ChannelStepInfo>(new List<ChannelStepInfo>(d.Steps));
             }
-            _lblStepSummary.Text = d.Steps.Count == 0 ? "暂无步骤（待启动后加载配方）" : "共 " + d.Steps.Count + " 步";
+            uILabel5.Text = d.Steps.Count == 0 ? "工艺步骤" : "工艺步骤 · " + d.Steps.Count;
 
             // 历史测试记录
             var rows = d.Records.Select(r => new RecordRow
@@ -197,7 +199,7 @@ namespace XXT.UI.Dialogs
                 _recordSignature = recordSig;
                 _gridRecords.DataSource = new BindingList<RecordRow>(rows);
             }
-            _lblRecordSummary.Text = rows.Count == 0 ? "暂无历史记录" : "共 " + rows.Count + " 条";
+            uILabel6.Text = rows.Count == 0 ? "历史测试记录" : "历史测试记录 · " + rows.Count;
 
             // CAN 产品回读数据
             var canRows = d.CanSignals == null
@@ -217,7 +219,7 @@ namespace XXT.UI.Dialogs
                 _gridCan.DataSource = new BindingList<CanRow>(canRows);
             }
             _lblCanSummary.Text = (string.IsNullOrEmpty(d.CanStatusText) ? "CAN" : d.CanStatusText)
-                                  + " · " + (canRows.Count == 0 ? "暂无回读数据" : canRows.Count + " 个信号");
+                                  + (canRows.Count == 0 ? string.Empty : " · " + canRows.Count + " 个信号");
         }
 
         public sealed class CanRow
@@ -323,7 +325,7 @@ namespace XXT.UI.Dialogs
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("暂无温度采样数据（启动老化后实时绘制）", font, brush, plot, sf);
+                    g.DrawString("暂无温度采样数据", font, brush, plot, sf);
                 }
                 return;
             }
