@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Sunny.UI;
@@ -19,7 +19,6 @@ namespace XXT.UI.Dialogs
         private UISwitch _swEnabled;
         private UILabel uILabel6;
         private UITextBox _txtPassword;
-        private UILabel _lblPasswordHint;
         private UIButton uIButton1;
         private UIButton uIButton2;
 
@@ -39,7 +38,6 @@ namespace XXT.UI.Dialogs
             this._swEnabled = new UISwitch();
             this.uILabel6 = new UILabel();
             this._txtPassword = new UITextBox();
-            this._lblPasswordHint = new UILabel();
             this.uIButton1 = new UIButton();
             this.uIButton2 = new UIButton();
             this.Name = "UserEditDialog";
@@ -162,16 +160,6 @@ namespace XXT.UI.Dialogs
             this._txtPassword.WatermarkColor = System.Drawing.Color.FromArgb(133, 147, 160);
             this._txtPassword.PasswordChar = '●';
             this._txtPassword.StyleCustomMode = true;
-            this._lblPasswordHint.Name = "_lblPasswordHint";
-            this._lblPasswordHint.Visible = false;
-            this._lblPasswordHint.Text = "编辑账号时密码保持不变；如需修改，请在列表中点击「重置密码」。";
-            this._lblPasswordHint.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
-            this._lblPasswordHint.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
-            this._lblPasswordHint.BackColor = System.Drawing.Color.White;
-            this._lblPasswordHint.AutoSize = true;
-            this._lblPasswordHint.Location = new System.Drawing.Point(24, 244);
-            this._lblPasswordHint.Size = new System.Drawing.Size(348, 16);
-            this._lblPasswordHint.StyleCustomMode = true;
             this.uIButton1.Name = "uIButton1";
             this.uIButton1.Text = "取消";
             this.uIButton1.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
@@ -212,7 +200,6 @@ namespace XXT.UI.Dialogs
             this.Controls.Add(this._swEnabled);
             this.Controls.Add(this.uILabel6);
             this.Controls.Add(this._txtPassword);
-            this.Controls.Add(this._lblPasswordHint);
             this.Controls.Add(this.uIButton1);
             this.Controls.Add(this.uIButton2);
             this.ResumeLayout(false);

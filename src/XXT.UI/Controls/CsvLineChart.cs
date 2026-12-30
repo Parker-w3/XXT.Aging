@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -55,7 +55,7 @@ namespace XXT.UI
         private IList<CsvChartSeries> _series = new List<CsvChartSeries>();
         private CsvAxisKind _axisKind = CsvAxisKind.Numeric;
         private DateTime _origin = DateTime.MinValue;
-        private string _emptyMessage = "请选择 CSV 文件并勾选要绘制的列";
+        private string _emptyMessage = "选择 CSV 并勾选列";
 
         public CsvLineChart()
         {
@@ -68,7 +68,7 @@ namespace XXT.UI
             _series = series ?? new List<CsvChartSeries>();
             _axisKind = xKind;
             _origin = origin;
-            _emptyMessage = string.IsNullOrEmpty(emptyMessage) ? "请选择 CSV 文件并勾选要绘制的列" : emptyMessage;
+            _emptyMessage = string.IsNullOrEmpty(emptyMessage) ? "选择 CSV 并勾选列" : emptyMessage;
             Invalidate();
         }
 

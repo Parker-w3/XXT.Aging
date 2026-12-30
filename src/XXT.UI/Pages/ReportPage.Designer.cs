@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Sunny.UI;
@@ -366,7 +366,7 @@ namespace XXT.UI.Pages
             this._csvBar.Location = new System.Drawing.Point(0, 304);
             this._csvBar.Size = new System.Drawing.Size(1404, 42);
             this.uILabelCsvTitle.Name = "uILabelCsvTitle";
-            this.uILabelCsvTitle.Text = "历史 CSV：";
+            this.uILabelCsvTitle.Text = "历史 CSV";
             this.uILabelCsvTitle.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabelCsvTitle.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
             this.uILabelCsvTitle.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
@@ -474,7 +474,7 @@ namespace XXT.UI.Pages
             this._cmbCsvX.RectColor = System.Drawing.Color.FromArgb(157, 168, 179);
             this._cmbCsvX.StyleCustomMode = true;
             this.uILabelCsvColumns.Name = "uILabelCsvColumns";
-            this.uILabelCsvColumns.Text = "勾选要绘图的列（Y 轴）";
+            this.uILabelCsvColumns.Text = "Y 轴列";
             this.uILabelCsvColumns.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.6F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabelCsvColumns.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             this.uILabelCsvColumns.BackColor = System.Drawing.Color.White;

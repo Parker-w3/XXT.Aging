@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -162,17 +162,14 @@ namespace XXT.UI.Dialogs
                 _txtPosition.SetInputEnabled(true);
                 _txtPosition.Text = string.Empty;
 
-                _lblModeHelp.Text = "扫码枪回车提交 · 单框连续扫描 · F2 重置位置";
                 uILabel3.Text = waiting ? "② 扫描产品码" : "① 扫描位置码";
                 uILabel3.ForeColor = waiting ? Theme.Primary : Theme.Text;
-                _lblPosHint.Text = waiting
-                    ? (mode == ScanMode.Sequential ? "连续扫描产品码，自动顺延到下一位；扫完可 F2 重置位置" : "位置已确认，请扫描产品码；将按 MES 配置校验是否本站产品")
-                    : "请扫描位置码：库位字母+位号 A-01/A01，或行列 A101";
-                _lblPosHint.ForeColor = waiting ? Theme.Primary : Theme.Muted;
+                _txtPosition.Placeholder = waiting ? "扫描产品条码" : "扫描位置码，如 A-01 或 A101";
+                _lblTargetHint.Visible = waiting;
+                uIButton1.Visible = waiting;
                 _lblTargetHint.Text = waiting
-                    ? "待上料位置：" + _scan.TargetText + "（已扫位置码 " + _scan.PendingCode + "）"
-                    : "待上料位置：—";
-                uILabel5.Text = "单框连续扫描：位置码 → 产品码 → 位置码… F2 重置待上料位置";
+                    ? "目标：" + _scan.TargetText + "（位置码 " + _scan.PendingCode + "）"
+                    : string.Empty;
 
                 var tone = !_scan.LastSuccess ? 2 : (waiting ? 1 : 0);
                 var title = !_scan.LastSuccess ? "操作未完成" : (waiting ? (mode == ScanMode.Sequential ? "连续顺延上料中 · 等待产品码" : "位置已确认 · 等待产品码") : "等待扫描位置码");
@@ -180,7 +177,7 @@ namespace XXT.UI.Dialogs
 
                 var list = new List<ScanLogEntry>(_scan.Log);
                 _gridLog.DataSource = new BindingList<ScanLogEntry>(list);
-                _lblLogCount.Text = list.Count == 0 ? "暂无记录" : "最近 " + list.Count + " 条";
+                uILabel6.Text = list.Count == 0 ? "扫码记录" : "扫码记录 · " + list.Count + " 条";
 
                 RefreshMap();
 
@@ -213,23 +210,9 @@ namespace XXT.UI.Dialogs
             var cabinetCount = _services.Settings.CabinetCount;
             var cab = _scan.ActiveCabinet;
             if (cab < 0 || cab >= cabinetCount) cab = 0;
-            var free = 0;
-            var ready = 0;
-            var running = 0;
-            var other = 0;
-            for (var i = cab * per; i < (cab + 1) * per && i < snap.Channels.Count; i++)
-            {
-                var st = snap.Channels[i].State;
-                if (st == ChannelState.Idle) free++;
-                else if (st == ChannelState.Ready) ready++;
-                else if (st == ChannelState.Running) running++;
-                else other++;
-            }
             var highlight = _scan.PendingIndex >= 0 && _scan.PendingIndex / per == cab ? _scan.PendingIndex : -1;
             _slotMap.SetData(cab, rows, cols, snap.Channels, highlight);
-            _lblMapTitle.Text = "库位 " + SettingsService.CabinetLetter(cab) + " · 槽位状态";
-            _lblMapSummary.Text = rows + " 行 × " + cols + " 列 · " + per + " 路";
-            _lblMapSub.Text = "空闲 " + free + " · 已上料 " + ready + " · 运行 " + running + (other > 0 ? " · 完成/其他 " + other : string.Empty);
+            _lblMapTitle.Text = "库位 " + SettingsService.CabinetLetter(cab);
         }
 
         private void RunOnUi(Action action)

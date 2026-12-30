@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -81,6 +81,9 @@ namespace XXT.UI
                     case ChannelState.Pass: fill = Theme.Alpha(Theme.Success, 22); break;
                     case ChannelState.Fail: fill = Theme.Alpha(Theme.Danger, 22); break;
                     case ChannelState.Fault: fill = Theme.Alpha(Theme.Warning, 24); break;
+                    case ChannelState.Paused: fill = Color.FromArgb(255, 249, 235); break;
+                    case ChannelState.NoProduct: fill = Color.FromArgb(255, 244, 214); break;
+                    case ChannelState.Disabled: fill = Color.FromArgb(214, 220, 226); break;
                     default: fill = Color.White; break;
                 }
                 using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, rect);
@@ -127,7 +130,7 @@ namespace XXT.UI
                 using (var snBrush = new SolidBrush(state == ChannelState.Idle ? Theme.LightText : Theme.Text))
                 using (var trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 {
-                    var snText = snap == null ? "—" : (string.IsNullOrEmpty(snap.Sn) ? "空闲" : snap.Sn);
+                    var snText = snap == null ? "—" : (string.IsNullOrEmpty(snap.Sn) ? (state == ChannelState.NoProduct ? "无产品" : (state == ChannelState.Disabled ? "已禁用" : (state == ChannelState.Paused ? "已暂停" : "空闲"))) : snap.Sn);
                     g.DrawString(snText, snFont, snBrush, new RectangleF(rect.X + 6, rect.Y + (compact ? 21 : 24), rect.Width - 12, 14), trim);
                 }
 

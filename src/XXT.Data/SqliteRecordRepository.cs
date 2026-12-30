@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Text;
@@ -57,8 +57,8 @@ namespace XXT.Data
         public long Add(TestRecord record)
         {
             using (var conn = _db.Open())
-            using (var cmd = new SQLiteCommand(@"INSERT INTO TestRecords(Sn,Model,RecipeName,Channel,StartTime,EndTime,Result,MaxTemp,MinTemp,AvgTemp,DurationMinutes,Operator,Remark)
-VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@MinTemp,@AvgTemp,@DurationMinutes,@Operator,@Remark); SELECT last_insert_rowid();", conn))
+            using (var cmd = new SQLiteCommand(@"INSERT INTO TestRecords(Sn,Model,RecipeName,Channel,StartTime,EndTime,Result,MaxTemp,MinTemp,AvgTemp,DurationMinutes,Operator,Remark,AvgVoltage,AvgCurrent,FailReason,ExtraJson)
+VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@MinTemp,@AvgTemp,@DurationMinutes,@Operator,@Remark,@AvgVoltage,@AvgCurrent,@FailReason,@ExtraJson); SELECT last_insert_rowid();", conn))
             {
                 cmd.Parameters.AddWithValue("@Sn", record.Sn ?? string.Empty);
                 cmd.Parameters.AddWithValue("@Model", record.Model ?? string.Empty);
@@ -73,6 +73,10 @@ VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@Min
                 cmd.Parameters.AddWithValue("@DurationMinutes", record.DurationMinutes);
                 cmd.Parameters.AddWithValue("@Operator", record.Operator ?? string.Empty);
                 cmd.Parameters.AddWithValue("@Remark", record.Remark ?? string.Empty);
+                cmd.Parameters.AddWithValue("@AvgVoltage", record.AvgVoltage);
+                cmd.Parameters.AddWithValue("@AvgCurrent", record.AvgCurrent);
+                cmd.Parameters.AddWithValue("@FailReason", record.FailReason ?? string.Empty);
+                cmd.Parameters.AddWithValue("@ExtraJson", record.ExtraJson ?? string.Empty);
                 record.Id = (long)cmd.ExecuteScalar();
                 return record.Id;
             }
@@ -105,7 +109,11 @@ VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@Min
                 AvgTemp = r.GetDouble(10),
                 DurationMinutes = (int)r.GetInt64(11),
                 Operator = r.IsDBNull(12) ? string.Empty : r.GetString(12),
-                Remark = r.IsDBNull(13) ? string.Empty : r.GetString(13)
+                Remark = r.IsDBNull(13) ? string.Empty : r.GetString(13),
+                AvgVoltage = r.GetOrdinal("AvgVoltage") >= 0 && !r.IsDBNull(r.GetOrdinal("AvgVoltage")) ? r.GetDouble(r.GetOrdinal("AvgVoltage")) : 0,
+                AvgCurrent = r.GetOrdinal("AvgCurrent") >= 0 && !r.IsDBNull(r.GetOrdinal("AvgCurrent")) ? r.GetDouble(r.GetOrdinal("AvgCurrent")) : 0,
+                FailReason = r.GetOrdinal("FailReason") >= 0 && !r.IsDBNull(r.GetOrdinal("FailReason")) ? r.GetString(r.GetOrdinal("FailReason")) : string.Empty,
+                ExtraJson = r.GetOrdinal("ExtraJson") >= 0 && !r.IsDBNull(r.GetOrdinal("ExtraJson")) ? r.GetString(r.GetOrdinal("ExtraJson")) : string.Empty
             };
         }
     }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using XXT.Domain;
 
@@ -46,6 +46,19 @@ namespace XXT.Application
         public List<double> History { get; set; }
         /// <summary>正在上电启动（尚未到位，工艺计时未开始）。</summary>
         public bool PowerStarting { get; set; }
+        /// <summary>实测电压/电流（采集模块或 CAN 回读；0 且 HasMeasured=false 表示暂无数据）。</summary>
+        public double MeasuredVoltage { get; set; }
+        public double MeasuredCurrent { get; set; }
+        public double MeasuredHumidity { get; set; }
+        public bool HasMeasuredVoltage { get; set; }
+        public bool HasMeasuredCurrent { get; set; }
+        public bool HasMeasuredHumidity { get; set; }
+        /// <summary>点亮状态（未点亮/已点亮/点亮失败）。</summary>
+        public string LitText { get; set; }
+        /// <summary>不良原因（判定失败时）。</summary>
+        public string FailReason { get; set; }
+        /// <summary>最近一次 MES 上传结果（手动/自动上传后更新）。</summary>
+        public string LastMesStatus { get; set; }
     }
 
     public class TrendPoint
@@ -62,6 +75,7 @@ namespace XXT.Application
         public int DurationSeconds { get; set; }
         public string DurationText { get; set; }
         public double SetTemperature { get; set; }
+        public double SetHumidity { get; set; }
         public double SetVoltage { get; set; }
         public double SetCurrent { get; set; }
         public bool LoadOn { get; set; }
@@ -78,6 +92,7 @@ namespace XXT.Application
             Steps = new List<ChannelStepInfo>();
             Records = new List<TestRecord>();
             CanSignals = new List<CanSignalValue>();
+            CanLog = new List<string>();
         }
 
         public ChannelSnapshot Channel { get; set; }
@@ -106,6 +121,8 @@ namespace XXT.Application
         public IList<CanSignalValue> CanSignals { get; set; }
         /// <summary>CAN 设备/通信状态描述（未配置、仿真、已连接等）。</summary>
         public string CanStatusText { get; set; }
+        /// <summary>最近 CAN 指令交互留存（时间 + 指令 + 发送/应答结果；本次尚未交互时保留上次）。</summary>
+        public IList<string> CanLog { get; set; }
     }
 
     public class EngineSnapshot

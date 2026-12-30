@@ -126,6 +126,41 @@ namespace XXT.Host
                     Capture(dlg, Path.Combine(outDir, "11_dialog_recipe.png"), log);
                     dlg.Close();
                 }
+                // 23/24. 编辑已有 HUD 配方（步骤级限值/CAN 摘要）与步骤 CAN 指令弹窗
+                try
+                {
+                    var hudForDialog = services.Recipes.GetAll(true).FirstOrDefault(r => (r.Name ?? string.Empty).Contains("HUD"));
+                    if (hudForDialog != null)
+                    {
+                        using (var rdlg = new RecipeEditDialog(services, hudForDialog))
+                        {
+                            rdlg.Show();
+                            System.Windows.Forms.Application.DoEvents();
+                            Thread.Sleep(120);
+                            System.Windows.Forms.Application.DoEvents();
+                            Capture(rdlg, Path.Combine(outDir, "23_dialog_recipe_hud.png"), log);
+                            rdlg.Close();
+                        }
+                        var stepCan = hudForDialog.Steps.FirstOrDefault(st => !string.IsNullOrEmpty(st.CanActionsJson) && st.CanActionsJson != "[]");
+                        if (stepCan != null)
+                        {
+                            using (var cdlg = new CanActionsDialog(stepCan.CanActionsJson, "第 " + stepCan.Seq + " 步 · CAN 指令"))
+                            {
+                                cdlg.Show();
+                                System.Windows.Forms.Application.DoEvents();
+                                Thread.Sleep(120);
+                                System.Windows.Forms.Application.DoEvents();
+                                Capture(cdlg, Path.Combine(outDir, "24_dialog_can_actions.png"), log);
+                                cdlg.Close();
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 23_dialog_recipe_hud  " + ex.Message);
+                }
+
                 using (var udlg = new UserEditDialog(null))
                 {
                     udlg.Show();
@@ -178,10 +213,15 @@ namespace XXT.Host
                 Thread.Sleep(150);
                 System.Windows.Forms.Application.DoEvents();
 
-                // 14. 库位分页：切到库位 B 页（无滚动）
+                // 14. 库位分页：切到库位 B 页（无滚动），并演示「无产品」「已禁用」两种位置状态的独立显示
                 var dashboard = main.GetLoadedPage("dashboard") as XXT.UI.Pages.DashboardPage;
                 if (dashboard != null)
                 {
+                    string stateMsg;
+                    services.Engine.SetNoProduct(6, out stateMsg);
+                    services.Engine.SetDisabled(7, out stateMsg);
+                    services.Engine.TickOnce();
+                    System.Windows.Forms.Application.DoEvents();
                     dashboard.ShowCabinetPage(1);
                     System.Windows.Forms.Application.DoEvents();
                     Thread.Sleep(150);
@@ -346,6 +386,72 @@ namespace XXT.Host
                 catch (Exception ex)
                 {
                     log.Add("ERR 21_mes_log  " + ex.Message);
+                }
+
+                // 22. 通道悬浮气泡：展示条码、电源电压电流、CAN 回读与最近一次 CAN 交互留存等
+                try
+                {
+                    for (var i = 0; i < services.Engine.ChannelCount; i++) services.Engine.ResetChannel(i);
+                    var hudRecipe = services.Recipes.GetEnabled().FirstOrDefault(r => (r.Name ?? string.Empty).Contains("HUD"));
+                    if (hudRecipe != null)
+                    {
+                        services.Engine.StartChannel(0, "HUDDEMO0001", hudRecipe.Id, "admin");
+                        for (var i = 0; i < 8; i++)
+                        {
+                            services.Engine.TickOnce();
+                            System.Windows.Forms.Application.DoEvents();
+                            Thread.Sleep(60);
+                        }
+                        var bubbleDetail = services.Engine.GetChannelDetail(0);
+                        if (bubbleDetail != null && bubbleDetail.Channel != null)
+                        {
+                            using (var bubble = new XXT.UI.ChannelHoverBubble())
+                            {
+                                bubble.UpdateData(bubbleDetail.Channel, bubbleDetail);
+                                bubble.ShowAt(new Point(640, 380));
+                                System.Windows.Forms.Application.DoEvents();
+                                Thread.Sleep(120);
+                                System.Windows.Forms.Application.DoEvents();
+                                Capture(bubble, Path.Combine(outDir, "22_channel_bubble.png"), log);
+                                bubble.Close();
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 22_channel_bubble  " + ex.Message);
+                }
+
+                // 25. 暂停状态：库位按钮变为「继续本库位」，暂停卡片醒目显示，顶部运行通道计数包含暂停
+                try
+                {
+                    services.Settings.Set("CabinetCount", "2");
+                    services.Settings.Set("SlotRows", "2");
+                    services.Settings.Set("SlotCols", "2");
+                    services.Engine.ReloadLayout();
+                    services.Engine.PreloadDemo();
+                    for (var i = 0; i < 4; i++)
+                    {
+                        services.Engine.TickOnce();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(50);
+                    }
+                    int pausedSnapshotCount;
+                    services.Engine.PauseCabinet(0, out pausedSnapshotCount);
+                    services.Engine.TickOnce();
+                    main.SelectPage("dashboard");
+                    System.Windows.Forms.Application.DoEvents();
+                    var dashPaused = main.GetLoadedPage("dashboard") as XXT.UI.Pages.DashboardPage;
+                    if (dashPaused != null) dashPaused.ShowCabinetPage(0);
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(160);
+                    System.Windows.Forms.Application.DoEvents();
+                    Capture(main, Path.Combine(outDir, "25_dashboard_paused.png"), log);
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 25_dashboard_paused  " + ex.Message);
                 }
 
                 main.SuppressCloseConfirm = true;

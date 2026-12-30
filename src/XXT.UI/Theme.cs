@@ -176,11 +176,14 @@ namespace XXT.UI
         {
             switch (state)
             {
-                case Domain.ChannelState.Running: return "#1E5A86";
-                case Domain.ChannelState.Pass: return "#2E7D32";
-                case Domain.ChannelState.Fail: return "#B3261E";
-                case Domain.ChannelState.Fault: return "#B26A00";
-                case Domain.ChannelState.Ready: return "#237D92";
+                case Domain.ChannelState.Running: return "#1565C0";
+                case Domain.ChannelState.Pass: return "#1B7F3B";
+                case Domain.ChannelState.Fail: return "#C62828";
+                case Domain.ChannelState.Fault: return "#9A3412";
+                case Domain.ChannelState.Ready: return "#00798C";
+                case Domain.ChannelState.Paused: return "#D97706";
+                case Domain.ChannelState.NoProduct: return "#9C6B00";
+                case Domain.ChannelState.Disabled: return "#5F7183";
                 default: return "#8593A0";
             }
         }
@@ -189,11 +192,14 @@ namespace XXT.UI
         {
             switch (state)
             {
-                case Domain.ChannelState.Running: return Primary;
-                case Domain.ChannelState.Pass: return Success;
-                case Domain.ChannelState.Fail: return Danger;
-                case Domain.ChannelState.Fault: return Warning;
-                case Domain.ChannelState.Ready: return Cyan;
+                case Domain.ChannelState.Running: return Color.FromArgb(21, 101, 192);
+                case Domain.ChannelState.Pass: return Color.FromArgb(27, 127, 59);
+                case Domain.ChannelState.Fail: return Color.FromArgb(198, 40, 40);
+                case Domain.ChannelState.Fault: return Color.FromArgb(154, 52, 18);
+                case Domain.ChannelState.Ready: return Color.FromArgb(0, 121, 140);
+                case Domain.ChannelState.Paused: return Color.FromArgb(217, 119, 6);
+                case Domain.ChannelState.NoProduct: return Color.FromArgb(156, 107, 0);
+                case Domain.ChannelState.Disabled: return Color.FromArgb(95, 113, 131);
                 default: return LightText;
             }
         }

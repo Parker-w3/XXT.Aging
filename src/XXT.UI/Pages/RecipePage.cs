@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -61,6 +61,8 @@ namespace XXT.UI.Pages
             uIButton3.Click += delegate { EditRecipe(); };
             uIButton4.Click += delegate { DeleteRecipe(); };
             uIButton5.Click += delegate { ExportCsv(); };
+            uIButton6.Click += delegate { ImportProgram(); };
+            uIButton7.Click += delegate { ExportProgram(); };
             _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e)
             {
                 if (e.RowIndex >= 0) EditRecipe();
@@ -193,6 +195,58 @@ namespace XXT.UI.Pages
                 var headers = new List<string> { "配方名称", "适用机种", "版本", "目标温度", "公差", "总时长", "步骤数", "状态", "更新时间", "更新人" };
                 var rows = _rows.Select(r => new[] { r.Name, r.Model, r.Version, r.TargetTempText, r.ToleranceText, r.TotalMinutesText, r.StepCountText, r.EnabledText, r.UpdatedAtText, r.UpdatedBy });
                 CsvWriter.Write(dialog.FileName, headers, rows);
+                Ui.Info(this, "已导出到：\n" + dialog.FileName);
+            }
+        }
+
+        private void ImportProgram()
+        {
+            using (var dialog = new OpenFileDialog())
+            {
+                dialog.Filter = "程序文件 (*.xprog.json;*.json)|*.xprog.json;*.json";
+                dialog.InitialDirectory = AppPaths.ExportDir;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                string error;
+                var recipe = _services.Recipes.ImportProgram(dialog.FileName, out error);
+                if (recipe == null)
+                {
+                    Ui.Error(this, error ?? "导入失败。");
+                    return;
+                }
+                using (var dlg = new RecipeEditDialog(_services, recipe))
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result == null) return;
+                    _services.Recipes.Save(dlg.Result, _user.UserName, out error);
+                    if (!string.IsNullOrEmpty(error))
+                    {
+                        Ui.Error(this, error);
+                        return;
+                    }
+                    LoadData();
+                    Ui.Info(this, "程序已导入并保存。");
+                }
+            }
+        }
+
+        private void ExportProgram()
+        {
+            var row = SelectedRow;
+            if (row == null)
+            {
+                Ui.Info(this, "请先选择要导出的配方。");
+                return;
+            }
+            var recipe = _services.Recipes.GetById(row.Id);
+            if (recipe == null) return;
+            using (var dialog = new SaveFileDialog())
+            {
+                dialog.Filter = "程序文件 (*.xprog.json)|*.xprog.json";
+                var baseName = row.Name ?? "recipe";
+                foreach (var c in Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '_');
+                dialog.FileName = baseName + ".xprog.json";
+                dialog.InitialDirectory = AppPaths.ExportDir;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                _services.Recipes.ExportProgram(recipe, dialog.FileName);
                 Ui.Info(this, "已导出到：\n" + dialog.FileName);
             }
         }

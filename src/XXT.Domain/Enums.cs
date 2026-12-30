@@ -1,4 +1,4 @@
-namespace XXT.Domain
+﻿namespace XXT.Domain
 {
     /// <summary>操作权限级别，数值越大权限越高。</summary>
     public enum UserRole
@@ -37,7 +37,13 @@ namespace XXT.Domain
         Fail,
         Fault,
         /// <summary>已扫码上料，等待启动测试。</summary>
-        Ready
+        Ready,
+        /// <summary>位置标记为「无产品」：不参与自动启动/库位一键启动，扫码/启动前需先启用位置。</summary>
+        NoProduct,
+        /// <summary>位置已禁用：不参与启动与扫码上料，需先启用位置。</summary>
+        Disabled,
+        /// <summary>测试已暂停：工艺计时冻结，可继续或停止。</summary>
+        Paused
     }
 
     public enum AlarmLevel
@@ -85,6 +91,9 @@ namespace XXT.Domain
                 case ChannelState.Fail: return "不良";
                 case ChannelState.Fault: return "故障";
                 case ChannelState.Ready: return "已上料";
+                case ChannelState.NoProduct: return "无产品";
+                case ChannelState.Disabled: return "已禁用";
+                case ChannelState.Paused: return "已暂停";
                 default: return "空闲";
             }
         }

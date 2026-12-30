@@ -34,6 +34,7 @@ namespace XXT.Application
         private readonly DeviceManager _devices;
         private readonly MesService _mes;
         private readonly ProductCsvRecorder _productCsv;
+        private readonly PlcLinkService _plc;
         private readonly Random _rnd = new Random();
         private readonly List<TrendPoint> _trend = new List<TrendPoint>();
         private readonly List<string> _logs = new List<string>();
@@ -66,6 +67,7 @@ namespace XXT.Application
             _settings = settings;
             _mes = mes;
             _productCsv = new ProductCsvRecorder(settings);
+            _plc = new PlcLinkService(devices, settings, alarms);
 
             BuildChannels();
 
@@ -85,6 +87,8 @@ namespace XXT.Application
         public int SlotCols { get { return _slotCols; } }
         public int SlotsPerCabinet { get { return _slotsPerCabinet; } }
         public bool Simulation { get { return _settings.Simulation; } }
+        /// <summary>上位机 ↔ PLC 联动服务（设定值/限值下发 + PLC 报警字解析）。</summary>
+        public PlcLinkService Plc { get { return _plc; } }
 
         // ---------------- 布局与生命周期 ----------------
 
@@ -246,6 +250,8 @@ namespace XXT.Application
                     StepChannel(channel, now);
                 }
                 SyncCabinetOutputs();
+                try { PollCanChannels(now); } catch (Exception ex) { Logger.Warn("CAN 轮询异常: " + ex.Message); }
+                try { _plc.PollAlarms(); } catch (Exception ex) { Logger.Warn("PLC 报警轮询异常: " + ex.Message); }
                 UpdateTrend(now);
                 try { SampleProductCsv(now, false); } catch (Exception ex) { Logger.Warn("产品数据 CSV 采样异常: " + ex.Message); }
                 if (_tickIndex % 5 == 0) RefreshCounts();
@@ -286,6 +292,10 @@ namespace XXT.Application
                     else StepRunning(c, now);
                     break;
 
+                case ChannelState.Paused:
+                    // 暂停：工艺计时、采样与 CAN 轮询全部冻结，等待继续或停止
+                    break;
+
                 case ChannelState.Pass:
                 case ChannelState.Fail:
                 case ChannelState.Fault:
@@ -309,11 +319,6 @@ namespace XXT.Application
             if (_rnd.NextDouble() > 0.22 && c.NextActionTick > -10)
             {
                 c.NextActionTick = 1;
-                return;
-            }
-            if (!_settings.Simulation && !HasDevice(DeviceCategory.TemperatureChamber, c.CabinetIndex))
-            {
-                c.NextActionTick = 20;
                 return;
             }
             var recipe = _recipeCache[_rnd.Next(_recipeCache.Count)];
@@ -355,18 +360,30 @@ namespace XXT.Application
                 return;
             }
 
-            // 步骤定位（到边界时切换并记录日志）
+            // 步骤定位（到边界时切换并记录日志、下发 PLC、递增步骤序号供 CAN 进入动作去重）
             var step = CurrentStep(c);
             if (step != null && step.Index != c.StepIndex)
             {
+                // 上一步结束：按上一步的限值汇总判定（每步限值可不同）
+                var prevStep = c.Steps != null && c.StepIndex >= 0 && c.StepIndex < c.Steps.Count ? c.Steps[c.StepIndex] : null;
+                var prevReason = FinalizeStep(c, prevStep);
+                if (!string.IsNullOrEmpty(prevReason))
+                {
+                    FailChannel(c, now, "步骤 " + (prevStep.Index + 1) + " " + prevStep.Name + "：" + prevReason);
+                    return;
+                }
                 c.StepIndex = step.Index;
                 c.StepName = step.Name;
+                c.StepSerial++;
                 Logger.Info("通道 " + c.Name + " 进入步骤 " + (step.Index + 1) + "/" + c.Steps.Count + " " + step.Name +
-                            "（设定 " + step.SetTemperature.ToString("0.0") + "℃ / " + step.SetVoltage.ToString("0.0") + "V / " + step.SetCurrent.ToString("0.0") + "A）");
+                            "（设定 " + step.SetTemperature.ToString("0.0") + "℃ / 湿度 " + step.SetHumidity.ToString("0.0") + "%RH / " +
+                            step.SetVoltage.ToString("0.0") + "V / " + step.SetCurrent.ToString("0.0") + "A）");
+                try { _plc.PushRecipe(c.Recipe, step.Source, c.StepIndex, RemainingVirtualSeconds(c, c.StepIndex)); } catch { }
             }
             c.ElapsedSeconds++;
 
-            if (_settings.Simulation)
+            var chamberActive = IsChamberActive(c);
+            if (_settings.Simulation && chamberActive)
             {
                 // 虚拟温度模型：向当前步骤设定温度逼近 + 轻微噪声
                 var target = step == null ? c.TargetTemp : step.SetTemperature;
@@ -381,7 +398,7 @@ namespace XXT.Application
                     c.Message = "温度超出上限";
                 }
             }
-            else
+            else if (chamberActive)
             {
                 double measured;
                 string readError;
@@ -393,27 +410,46 @@ namespace XXT.Application
                 c.CurrentTemp = measured;
             }
 
-            c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
-            c.History.Add(c.CurrentTemp);
-            c.HistoryTimes.Add(now);
-            while (c.History.Count > MaxHistoryPoints)
-            {
-                c.History.RemoveAt(0);
-                if (c.HistoryTimes.Count > 0) c.HistoryTimes.RemoveAt(0);
-            }
-            c.SumTemp += c.CurrentTemp;
-            c.SampleCount++;
-            if (c.CurrentTemp > c.MaxTemp) c.MaxTemp = c.CurrentTemp;
-            if (c.CurrentTemp < c.MinTemp) c.MinTemp = c.CurrentTemp;
-            c.Progress = Math.Min(99.9, c.ElapsedSeconds * 100.0 / c.DurationSeconds);
-
-            // 硬超温保护：超过工艺上限 + 5℃ 立即停止并报警
-            var hardLimit = StepMaxSetTemp(c) + c.Tolerance + 5.0;
-            if (c.CurrentTemp > hardLimit)
+            if (chamberActive)
             {
                 c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
-                FaultInternal(c, "超温保护动作: 实测 " + c.CurrentTemp.ToString("0.0") + "℃ 超过上限 " + hardLimit.ToString("0.0") + "℃", AlarmLevel.Error);
-                return;
+                c.History.Add(c.CurrentTemp);
+                c.HistoryTimes.Add(now);
+                while (c.History.Count > MaxHistoryPoints)
+                {
+                    c.History.RemoveAt(0);
+                    if (c.HistoryTimes.Count > 0) c.HistoryTimes.RemoveAt(0);
+                }
+                c.SumTemp += c.CurrentTemp;
+                c.SampleCount++;
+                if (c.CurrentTemp > c.MaxTemp) c.MaxTemp = c.CurrentTemp;
+                if (c.CurrentTemp < c.MinTemp) c.MinTemp = c.CurrentTemp;
+            }
+            c.Progress = Math.Min(99.9, c.ElapsedSeconds * 100.0 / c.DurationSeconds);
+
+            // 硬超温保护：超过工艺上限 + 5℃ 立即停止并报警（仅接入温箱时）
+            if (chamberActive)
+            {
+                var hardLimit = StepMaxSetTemp(c) + c.Tolerance + 5.0;
+                if (c.CurrentTemp > hardLimit)
+                {
+                    c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
+                    FaultInternal(c, "超温保护动作: 实测 " + c.CurrentTemp.ToString("0.0") + "℃ 超过上限 " + hardLimit.ToString("0.0") + "℃", AlarmLevel.Error);
+                    return;
+                }
+            }
+
+            // 实测电参数/湿度采集 + 限值判定（任意一项越限立即判不良）
+            UpdateMeasurements(c, step, chamberActive);
+            if (step != null && step.Source != null)
+            {
+                var violation = JudgementService.CheckSample(step.Source, c.CurrentTemp, c.MeasuredHumidity, c.MeasuredVoltage, c.MeasuredCurrent,
+                    chamberActive && c.SampleCount > 0, c.HasHumidity, c.HasVoltage, c.HasCurrent);
+                if (!string.IsNullOrEmpty(violation))
+                {
+                    FailChannel(c, now, "步骤 " + (step.Index + 1) + " " + step.Name + "：" + violation);
+                    return;
+                }
             }
 
             if (c.Message != "温度超出上限")
@@ -424,20 +460,68 @@ namespace XXT.Application
 
         private void Finish(ChannelRuntime c, DateTime now)
         {
+            FinishInternal(c, now, null);
+        }
+
+        /// <summary>判定不良：立即结束通道、记录不良原因、报警并上传 MES（限值越限/CAN 重试失败等）。</summary>
+        private void FailChannel(ChannelRuntime c, DateTime now, string reason)
+        {
+            if (c == null || c.State != ChannelState.Running) return;
+            c.FailReason = reason ?? "判定不良";
+            Logger.Warn("通道 " + c.Name + "（" + c.Sn + "）判定不良: " + c.FailReason);
+            try { _alarms.Raise(AlarmLevel.Warning, "通道 " + c.Name, "通道 " + c.Name + "（" + c.Sn + "）判定不良：" + c.FailReason); } catch { }
+            FinishInternal(c, now, c.FailReason);
+        }
+
+        private void FinishInternal(ChannelRuntime c, DateTime now, string forcedFailReason)
+        {
+            var chamberActive = IsChamberActive(c);
             var avg = c.SampleCount > 0 ? c.SumTemp / c.SampleCount : c.CurrentTemp;
             var maxTemp = c.MaxTemp == double.MinValue ? c.CurrentTemp : c.MaxTemp;
             var minTemp = c.MinTemp == double.MaxValue ? c.CurrentTemp : c.MinTemp;
-            var limit = StepMaxSetTemp(c) + c.Tolerance;
-            var pass = maxTemp <= limit + 0.01 && !c.TempExceeded && maxTemp < limit + 5.0;
 
+            var failReasons = new List<string>();
+            if (!string.IsNullOrEmpty(forcedFailReason)) failReasons.Add(forcedFailReason);
+            else if (!string.IsNullOrEmpty(c.FailReason)) failReasons.Add(c.FailReason);
+
+            var tempOk = true;
+            if (chamberActive)
+            {
+                var limit = StepMaxSetTemp(c) + c.Tolerance;
+                tempOk = maxTemp <= limit + 0.01 && !c.TempExceeded && maxTemp < limit + 5.0;
+                if (!tempOk && failReasons.Count == 0)
+                {
+                    failReasons.Add("温度最高 " + maxTemp.ToString("0.0") + "℃ 超过工艺上限 " + limit.ToString("0.0") + "℃");
+                }
+            }
+
+            // 最后一步结束汇总判定（按该步骤限值：电压/电流/湿度极值 + 该步是否要求已点亮）
+            var lastStep = c.Steps != null && c.StepIndex >= 0 && c.StepIndex < c.Steps.Count ? c.Steps[c.StepIndex] : null;
+            var finalReason = FinalizeStep(c, lastStep);
+            if (!string.IsNullOrEmpty(finalReason) && !failReasons.Contains(finalReason)) failReasons.Add(finalReason);
+
+            var pass = tempOk && failReasons.Count == 0;
             c.State = pass ? ChannelState.Pass : ChannelState.Fail;
+            c.PowerStarting = false;
             c.EndTime = now;
-            c.Progress = 100;
-            c.ElapsedSeconds = c.DurationSeconds;
-            c.StepIndex = Math.Max(0, c.Steps.Count - 1);
-            c.StepName = c.Steps.Count > 0 ? c.Steps[c.Steps.Count - 1].Name : c.StepName;
+            if (pass)
+            {
+                c.Progress = 100;
+                c.ElapsedSeconds = c.DurationSeconds;
+                c.StepIndex = Math.Max(0, c.Steps.Count - 1);
+                c.StepName = c.Steps.Count > 0 ? c.Steps[c.Steps.Count - 1].Name : c.StepName;
+                c.Message = "老化完成，判定良品";
+            }
+            else
+            {
+                c.FailReason = string.Join("；", failReasons.ToArray());
+                c.Message = "判定不良：" + c.FailReason;
+                if (c.ElapsedSeconds > c.DurationSeconds) c.ElapsedSeconds = c.DurationSeconds;
+            }
             c.NextActionTick = 8;
-            c.Message = pass ? "老化完成，判定良品" : "老化完成，判定不良";
+
+            // 离开步骤的 CAN 指令（下电等，尽力发送，不影响判定）
+            try { SendCanExitActions(c); } catch { }
 
             // 记录最终一行（含完成状态与终值），保留 CSV 路径用于 MES 文件上传后关闭文件
             try { WriteCsvSample(c, now); } catch { }
@@ -460,12 +544,19 @@ namespace XXT.Application
                 AvgTemp = Math.Round(avg, 1),
                 DurationMinutes = minutes,
                 Operator = c.Operator ?? "自动",
+                AvgVoltage = c.CountV > 0 ? Math.Round(c.SumVoltage / c.CountV, 3) : 0,
+                AvgCurrent = c.CountI > 0 ? Math.Round(c.SumCurrent / c.CountI, 3) : 0,
+                FailReason = pass ? string.Empty : c.FailReason,
+                ExtraJson = BuildRecordExtra(c, pass),
                 Remark = "共 " + c.Steps.Count + " 步" + (_settings.Simulation ? " · 仿真压缩 ×" + DemoTimeScale : string.Empty)
             };
 
             // MES 结果上传（按配置：测试数据 / 过站 / 数据文件）
             string mesStatus = TryMesUpload(c, record, csvPath);
             if (!string.IsNullOrEmpty(mesStatus)) record.Remark += " · " + mesStatus;
+            c.LastRecord = record;
+            c.LastCsvPath = csvPath;
+            c.LastMesStatus = mesStatus;
 
             try
             {
@@ -478,7 +569,36 @@ namespace XXT.Application
 
             RefreshCounts();
             if (pass) Logger.Info("通道 " + c.Name + " 完成: " + c.Sn + " 判定良品，平均温度 " + avg.ToString("0.0") + "℃，记录已保存。");
-            else Logger.Warn("通道 " + c.Name + " 完成: " + c.Sn + " 判定不良，最高温度 " + maxTemp.ToString("0.0") + "℃。");
+            else Logger.Warn("通道 " + c.Name + " 完成: " + c.Sn + " 判定不良（" + c.FailReason + "），记录已保存。");
+        }
+
+        private string BuildRecordExtra(ChannelRuntime c, bool pass)
+        {
+            try
+            {
+                var jo = new JObject();
+                jo["lit"] = c.LitState ?? string.Empty;
+                jo["hasVoltage"] = c.HasVoltage;
+                jo["hasCurrent"] = c.HasCurrent;
+                jo["maxVoltage"] = c.MaxVoltage == double.MinValue ? 0 : Math.Round(c.MaxVoltage, 3);
+                jo["minVoltage"] = c.MinVoltage == double.MaxValue ? 0 : Math.Round(c.MinVoltage, 3);
+                jo["maxCurrent"] = c.MaxCurrent == double.MinValue ? 0 : Math.Round(c.MaxCurrent, 3);
+                jo["minCurrent"] = c.MinCurrent == double.MaxValue ? 0 : Math.Round(c.MinCurrent, 3);
+                jo["failReason"] = pass ? string.Empty : (c.FailReason ?? string.Empty);
+                return jo.ToString(Newtonsoft.Json.Formatting.None);
+            }
+            catch { return string.Empty; }
+        }
+
+        /// <summary>按步骤限值汇总本步极值与点亮要求：返回 null 表示本步通过，否则返回不良原因。</summary>
+        private static string FinalizeStep(ChannelRuntime c, StepRuntime step)
+        {
+            if (c == null || step == null || step.Source == null) return null;
+            return JudgementService.CheckFinal(step.Source,
+                step.MinVoltage == double.MaxValue ? 0 : step.MinVoltage, step.MaxVoltage == double.MinValue ? 0 : step.MaxVoltage,
+                step.MinCurrent == double.MaxValue ? 0 : step.MinCurrent, step.MaxCurrent == double.MinValue ? 0 : step.MaxCurrent,
+                step.MinHumidity == double.MaxValue ? 0 : step.MinHumidity, step.MaxHumidity == double.MinValue ? 0 : step.MaxHumidity,
+                step.CountV > 0, step.CountI > 0, step.CountHum > 0, c.LitState == "已点亮");
         }
 
         private void FaultInternal(ChannelRuntime c, string message, AlarmLevel level)
@@ -519,14 +639,33 @@ namespace XXT.Application
         private void StartInternal(ChannelRuntime c, string sn, Recipe recipe, string message, string operatorName, string workOrder)
         {
             var clone = recipe.Clone();
+            clone.NormalizeLegacy();
             var factor = _settings.Simulation ? DemoTimeScale : 1;
             var steps = new List<StepRuntime>();
             var virtualTotal = 0;
+            var source = clone.Steps ?? new List<RecipeStep>();
 
-            if (clone.Steps != null && clone.Steps.Count > 0)
+            if (source.Count > 0)
             {
+                // 段循环展开：某步骤配置 LoopStartSeq + LoopCount(>1) 时，把 [LoopStartSeq..该步骤] 块重复 LoopCount 次（上限 2000 步）
+                var expanded = new List<RecipeStep>();
+                for (var i = 0; i < source.Count && expanded.Count < 2000; i++)
+                {
+                    var s = source[i];
+                    expanded.Add(s);
+                    var loops = Math.Max(0, s.LoopCount);
+                    if (loops > 1 && s.LoopStartSeq >= 1 && s.LoopStartSeq <= s.Seq)
+                    {
+                        var startIdx = source.FindIndex(x => x.Seq == s.LoopStartSeq);
+                        if (startIdx < 0) startIdx = i;
+                        for (var rep = 1; rep < loops && expanded.Count < 2000; rep++)
+                        {
+                            for (var k = startIdx; k <= i && expanded.Count < 2000; k++) expanded.Add(source[k]);
+                        }
+                    }
+                }
                 var cursor = 0;
-                foreach (var s in clone.Steps)
+                foreach (var s in expanded)
                 {
                     var duration = Math.Max(1, s.DurationSeconds);
                     virtualTotal += duration;
@@ -534,15 +673,21 @@ namespace XXT.Application
                     steps.Add(new StepRuntime
                     {
                         Index = steps.Count,
+                        SourceSeq = s.Seq,
+                        Source = s,
                         Name = string.IsNullOrEmpty(s.Name) ? "步骤 " + (steps.Count + 1) : s.Name,
                         StartAt = cursor,
                         EndAt = cursor + compressed,
                         DurationSeconds = compressed,
                         SourceDurationSeconds = duration,
                         SetTemperature = s.SetTemperature > 0 ? s.SetTemperature : clone.TargetTemp,
+                        SetHumidity = s.SetHumidity,
                         SetVoltage = s.SetVoltage,
                         SetCurrent = s.SetCurrent,
-                        LoadOn = s.LoadOn
+                        LoadOn = s.LoadOn,
+                        ChannelScope = s.ChannelScope ?? string.Empty,
+                        CanEnable = s.CanEnable,
+                        CanActions = ParseCanActions(s.CanActionsJson)
                     });
                     cursor += compressed;
                 }
@@ -552,9 +697,18 @@ namespace XXT.Application
                 var duration = Math.Max(30, clone.TotalMinutes * 60);
                 virtualTotal = duration;
                 var compressed = Math.Max(10, (int)Math.Round(duration / (double)factor));
+                var synthetic = new RecipeStep
+                {
+                    Seq = 1, Name = "恒温老化", DurationSeconds = duration, SetTemperature = clone.TargetTemp, SetVoltage = 24, SetCurrent = 2, LoadOn = true,
+                    MinVoltage = clone.MinVoltage, MaxVoltage = clone.MaxVoltage, MinCurrent = clone.MinCurrent, MaxCurrent = clone.MaxCurrent,
+                    MinTemp = clone.MinTemp, MaxTemp = clone.MaxTemp, MinHumidity = clone.MinHumidity, MaxHumidity = clone.MaxHumidity,
+                    RequireLit = clone.RequireLit, CanActionsJson = clone.CanActionsJson
+                };
                 steps.Add(new StepRuntime
                 {
                     Index = 0,
+                    SourceSeq = 1,
+                    Source = synthetic,
                     Name = "恒温老化",
                     StartAt = 0,
                     EndAt = compressed,
@@ -563,7 +717,9 @@ namespace XXT.Application
                     SetTemperature = clone.TargetTemp,
                     SetVoltage = 24,
                     SetCurrent = 2,
-                    LoadOn = true
+                    LoadOn = true,
+                    CanEnable = true,
+                    CanActions = ParseCanActions(synthetic.CanActionsJson)
                 });
             }
 
@@ -587,6 +743,24 @@ namespace XXT.Application
             c.MaxTemp = double.MinValue;
             c.MinTemp = double.MaxValue;
             c.TempExceeded = false;
+            c.MeasuredVoltage = 0; c.MeasuredCurrent = 0; c.MeasuredHumidity = 0;
+            c.HasVoltage = false; c.HasCurrent = false; c.HasHumidity = false;
+            c.SumVoltage = 0; c.SumCurrent = 0; c.CountV = 0; c.CountI = 0; c.CountHum = 0;
+            c.MinVoltage = double.MaxValue; c.MaxVoltage = double.MinValue;
+            c.MinCurrent = double.MaxValue; c.MaxCurrent = double.MinValue;
+            c.MinHumidity = double.MaxValue; c.MaxHumidity = double.MinValue;
+            c.LitState = string.Empty;
+            c.FailReason = string.Empty;
+            c.CanFailCount = 0;
+            c.StepSerial = 1;
+            c.CanActions = new List<RecipeCanAction>();
+            foreach (var st in steps) if (st.CanActions != null) c.CanActions.AddRange(st.CanActions);
+            c.CanEnterSent.Clear();
+            c.CanPeriodicLast.Clear();
+            c.CanLog.Clear();
+            c.LastRecord = null;
+            c.LastCsvPath = string.Empty;
+            c.LastMesStatus = string.Empty;
             c.WorkOrder = workOrder ?? string.Empty;
             c.State = ChannelState.Running;
             c.Operator = operatorName ?? "自动";
@@ -603,6 +777,7 @@ namespace XXT.Application
 
             Logger.Info("通道 " + c.Name + " 开始上电启动: " + sn + " / " + recipe.Name + "（" + steps.Count + " 步，目标 " + c.TargetTemp.ToString("0.0") + "℃，上电到位后开始计时" +
                         (_settings.Simulation ? "，仿真时间压缩 ×" + DemoTimeScale : string.Empty) + "）");
+            try { _plc.PushRecipe(clone, steps[0].Source, 0, virtualTotal); } catch { }
         }
 
         private void ResetInternal(ChannelRuntime c, string message)
@@ -631,6 +806,19 @@ namespace XXT.Application
             c.Tolerance = 3;
             c.TempExceeded = false;
             c.CurrentTemp = 25.0;
+            c.MeasuredVoltage = 0; c.MeasuredCurrent = 0; c.MeasuredHumidity = 0;
+            c.HasVoltage = false; c.HasCurrent = false; c.HasHumidity = false;
+            c.SumVoltage = 0; c.SumCurrent = 0; c.CountV = 0; c.CountI = 0; c.CountHum = 0;
+            c.MinVoltage = double.MaxValue; c.MaxVoltage = double.MinValue;
+            c.MinCurrent = double.MaxValue; c.MaxCurrent = double.MinValue;
+            c.MinHumidity = double.MaxValue; c.MaxHumidity = double.MinValue;
+            c.LitState = string.Empty;
+            c.FailReason = string.Empty;
+            c.CanFailCount = 0;
+            c.StepSerial = 0;
+            c.CanActions = new List<RecipeCanAction>();
+            c.CanEnterSent.Clear();
+            c.CanPeriodicLast.Clear();
             c.Operator = string.Empty;
             c.EndTime = null;
             c.PowerStarting = false;
@@ -682,7 +870,8 @@ namespace XXT.Application
 
             foreach (var c in _channels)
             {
-                if (c.State != ChannelState.Running) continue;
+                // 暂停通道保持当前输出（温度/供电不中断），避免暂停期间环境跌落
+                if (c.State != ChannelState.Running && c.State != ChannelState.Paused) continue;
                 var step = CurrentStep(c);
                 if (step == null) continue;
                 var cab = c.CabinetIndex;
@@ -722,9 +911,12 @@ namespace XXT.Application
                 }
             }
 
-            // 温箱按库位
+            // 温箱按库位（未接入温箱/关闭温控时跳过）
             for (var cab = 0; cab < cabinets; cab++)
             {
+                if (!_settings.ChamberEnabled) continue;
+                if (!_settings.Simulation && !_devices.DevicesOf(DeviceCategory.TemperatureChamber).Any(d => d.State != DeviceState.Offline
+                    && !(d.DriverType ?? string.Empty).StartsWith("Sim", StringComparison.OrdinalIgnoreCase))) continue;
                 var letter = SettingsService.CabinetLetter(cab);
                 if (tempActive[cab])
                 {
@@ -934,7 +1126,7 @@ namespace XXT.Application
         private bool SendDevice(IDevice device, string channelKey, string command, string args, string what)
         {
             if (device == null) return false;
-            var retries = Math.Max(0, _settings.GetInt("DeviceRetryCount", 2));
+            var retries = _settings.CommRetries;
             string message = null;
             var ok = false;
             for (var attempt = 0; attempt <= retries && !ok; attempt++)
@@ -1021,6 +1213,306 @@ namespace XXT.Application
                 return false;
             }
             return true;
+        }
+
+        // ---------------- 温箱接入判定 / 实测采集 / CAN 指令轮询 ----------------
+
+        /// <summary>当前通道是否接入温控箱：关闭 ChamberEnabled 或现场未配置温箱时不要求温箱、不判定温度。</summary>
+        private bool IsChamberActive(ChannelRuntime c)
+        {
+            if (!_settings.ChamberEnabled) return false;
+            if (_settings.Simulation) return true;
+            try
+            {
+                return _devices.DevicesOf(DeviceCategory.TemperatureChamber).Any(d => d.State != DeviceState.Offline
+                    && !(d.DriverType ?? string.Empty).StartsWith("Sim", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return false; }
+        }
+
+        /// <summary>采集本拍实测电压/电流/湿度并更新统计（采集模块优先，其次 CAN 回读信号，再次温箱湿度）。</summary>
+        private void UpdateMeasurements(ChannelRuntime c, StepRuntime step, bool chamberActive)
+        {
+            var hasV = false;
+            var hasI = false;
+            double v = 0, i = 0;
+            try
+            {
+                var acq = PickDeviceForChannel(DeviceCategory.PowerMeter, c);
+                if (acq != null && acq.State != DeviceState.Offline && acq.State != DeviceState.Fault)
+                {
+                    string payload;
+                    if (acq.Readback(c.Name, out payload))
+                    {
+                        double tv, ti;
+                        if (TryParseReadback(payload, "V", out tv)) { v = tv; hasV = true; }
+                        if (TryParseReadback(payload, "I", out ti)) { i = ti; hasI = true; }
+                    }
+                }
+            }
+            catch { }
+            if (!hasV || !hasI)
+            {
+                try
+                {
+                    foreach (var sig in CollectCanSignals(c))
+                    {
+                        if (sig == null) continue;
+                        if (!hasV && sig.Name != null && sig.Name.IndexOf("电压", StringComparison.OrdinalIgnoreCase) >= 0) { v = sig.Value; hasV = true; }
+                        else if (!hasI && sig.Name != null && sig.Name.IndexOf("电流", StringComparison.OrdinalIgnoreCase) >= 0) { i = sig.Value; hasI = true; }
+                    }
+                }
+                catch { }
+            }
+            c.HasVoltage = hasV;
+            c.HasCurrent = hasI;
+            if (hasV)
+            {
+                c.MeasuredVoltage = v;
+                c.SumVoltage += v;
+                c.CountV++;
+                if (v > c.MaxVoltage) c.MaxVoltage = v;
+                if (v < c.MinVoltage) c.MinVoltage = v;
+                if (step != null)
+                {
+                    step.CountV++;
+                    if (v > step.MaxVoltage) step.MaxVoltage = v;
+                    if (v < step.MinVoltage) step.MinVoltage = v;
+                }
+            }
+            if (hasI)
+            {
+                c.MeasuredCurrent = i;
+                c.SumCurrent += i;
+                c.CountI++;
+                if (i > c.MaxCurrent) c.MaxCurrent = i;
+                if (i < c.MinCurrent) c.MinCurrent = i;
+                if (step != null)
+                {
+                    step.CountI++;
+                    if (i > step.MaxCurrent) step.MaxCurrent = i;
+                    if (i < step.MinCurrent) step.MinCurrent = i;
+                }
+            }
+            c.HasHumidity = false;
+            if (chamberActive)
+            {
+                try
+                {
+                    var chamber = PickDevice(DeviceCategory.TemperatureChamber, c.CabinetIndex);
+                    var metric = chamber == null ? null : chamber.GetMetrics().FirstOrDefault(m => m.Name == "湿度");
+                    double h;
+                    if (metric != null && double.TryParse(metric.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out h))
+                    {
+                        c.MeasuredHumidity = h;
+                        c.HasHumidity = true;
+                        c.CountHum++;
+                        if (h > c.MaxHumidity) c.MaxHumidity = h;
+                        if (h < c.MinHumidity) c.MinHumidity = h;
+                        if (step != null)
+                        {
+                            step.CountHum++;
+                            if (h > step.MaxHumidity) step.MaxHumidity = h;
+                            if (h < step.MinHumidity) step.MinHumidity = h;
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private IDevice FindMatrixDevice(ChannelRuntime c)
+        {
+            try
+            {
+                var list = _devices.DevicesOf(DeviceCategory.Other)
+                    .Where(d => d.DriverType != null && d.DriverType.IndexOf("Matrix", StringComparison.OrdinalIgnoreCase) >= 0)
+                    .ToList();
+                if (list.Count == 0) return null;
+                return list[c.CabinetIndex % list.Count];
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 继电器矩阵 + CAN 指令轮询：每拍对所有运行中通道依次选通→发送/等待应答→断开。
+        /// 同一库位一个 CAN 口经继电器逐台切换，应答帧按"当前选通通道"归属。
+        /// 通讯失败重试 CommRetries 次仍无应答 → 直接判不良（FailOnTimeout=true 的指令）。
+        /// </summary>
+        private void PollCanChannels(DateTime now)
+        {
+            if (_channels == null) return;
+            var retries = _settings.CommRetries;
+            foreach (var c in _channels)
+            {
+                if (c.State != ChannelState.Running || c.PowerStarting) continue;
+                if (c.Recipe == null) continue;
+                var step = CurrentStep(c);
+                if (step == null || !step.CanEnable) continue;
+                if (!JudgementService.IsInScope(step.ChannelScope, c.Name)) continue;
+                var actions = step.CanActions;
+                if (actions == null || actions.Count == 0) continue;
+                var canDev = PickDevice(DeviceCategory.CanBus, c.CabinetIndex) as CanBusDevice;
+                if (canDev == null)
+                {
+                    if (_settings.Simulation) continue;
+                    FailChannel(c, now, "未配置 CAN 总线设备");
+                    continue;
+                }
+                var matrix = FindMatrixDevice(c);
+                if (matrix != null)
+                {
+                    var selected = false;
+                    string selMsg = null;
+                    for (var attempt = 0; attempt <= retries && !selected; attempt++)
+                    {
+                        selected = matrix.ExecuteForChannel(c.Name, "SELECT", c.Name, out selMsg);
+                    }
+                    if (!selected)
+                    {
+                        FailChannel(c, now, "CAN 选通矩阵切换失败（重试 " + retries + " 次）" + (string.IsNullOrEmpty(selMsg) ? string.Empty : "：" + selMsg));
+                        continue;
+                    }
+                }
+                try
+                {
+                    var failed = false;
+                    foreach (var action in actions)
+                    {
+                        var timing = (action.Timing ?? "Enter").Trim();
+                        var isEnter = timing.Equals("Enter", StringComparison.OrdinalIgnoreCase);
+                        var isPeriodic = timing.Equals("Periodic", StringComparison.OrdinalIgnoreCase);
+                        if (!isEnter && !isPeriodic) continue;
+                        var key = action.Seq + "@" + c.StepSerial;
+                        if (isEnter && c.CanEnterSent.Contains(key)) continue;
+                        string info;
+                        var ok = SendCanAction(c, canDev, action, retries, out info);
+                        AddCanLog(c, now, action, ok, info);
+                        if (!ok)
+                        {
+                            c.CanFailCount++;
+                            if (action.MarkLit) c.LitState = "点亮失败";
+                            Logger.Warn("通道 " + c.Name + " 步骤 " + (step.Index + 1) + " CAN 指令 " + (action.Name ?? action.FrameId) + " 失败（重试 " + retries + " 次）: " + info);
+                            if (action.FailOnTimeout)
+                            {
+                                FailChannel(c, now, "步骤 " + (step.Index + 1) + " CAN 通讯失败：" + (string.IsNullOrEmpty(action.Name) ? action.FrameId : action.Name) + "（重试 " + retries + " 次）" + (string.IsNullOrEmpty(info) ? string.Empty : " - " + info));
+                                failed = true;
+                                break;
+                            }
+                            if (isEnter) c.CanEnterSent.Add(key);
+                            continue;
+                        }
+                        if (isEnter) c.CanEnterSent.Add(key);
+                        if (action.MarkLit) c.LitState = "已点亮";
+                    }
+                    if (failed) continue;
+                }
+                finally
+                {
+                    if (matrix != null)
+                    {
+                        string ignore;
+                        try { matrix.Execute("OPENALL", null, out ignore); } catch { }
+                    }
+                }
+            }
+        }
+
+        private static void AddCanLog(ChannelRuntime c, DateTime now, RecipeCanAction action, bool ok, string info)
+        {
+            if (c == null) return;
+            var label = action == null ? "CAN" : (string.IsNullOrEmpty(action.Name) ? (action.FrameId ?? "CAN") : action.Name);
+            var frame = action == null ? string.Empty : ((action.FrameId ?? string.Empty) + (string.IsNullOrEmpty(action.DataHex) ? string.Empty : " " + action.DataHex));
+            var text = (info ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+            if (text.Length > 96) text = text.Substring(0, 96) + "…";
+            var line = now.ToString("HH:mm:ss") + " " + label + (frame.Length > 0 ? " [" + frame + "]" : string.Empty) + " → " + (ok ? (text.Length == 0 ? "成功" : text) : "失败：" + (text.Length == 0 ? "无应答" : text));
+            c.CanLog.Add(line);
+            while (c.CanLog.Count > 12) c.CanLog.RemoveAt(0);
+        }
+
+        /// <summary>发送单条 CAN 指令（按 CommRetries 额外重试）；info 成功时为应答/发送说明，失败时为最后错误。</summary>
+        private bool SendCanAction(ChannelRuntime c, CanBusDevice canDev, RecipeCanAction action, int retries, out string info)
+        {
+            info = null;
+            var frameId = (action.FrameId ?? string.Empty).Trim();
+            if (frameId.Length == 0) { info = "未配置帧 ID"; return false; }
+            if (frameId.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) frameId = frameId.Substring(2);
+            var args = (action.Extended ? "X" : string.Empty) + frameId + ":" + (action.DataHex ?? string.Empty);
+            var expect = !string.IsNullOrWhiteSpace(action.ExpectRxId);
+            var timeout = action.TimeoutMs > 0 ? action.TimeoutMs : _settings.GetInt("CanResponseTimeoutMs", 200);
+            for (var attempt = 0; attempt <= retries; attempt++)
+            {
+                string message;
+                bool ok;
+                if (expect)
+                {
+                    string raw;
+                    ok = canDev.SendAndWait(c.Name, args, action.ExpectRxId, action.ExpectMask, action.ExpectValue, timeout, out raw, out message);
+                }
+                else
+                {
+                    ok = canDev.ExecuteForChannel(c.Name, "SEND", args, out message);
+                }
+                if (ok) { info = message; return true; }
+                info = message;
+            }
+            return false;
+        }
+
+        private void SendCanExitActions(ChannelRuntime c)
+        {
+            if (c == null || c.Recipe == null) return;
+            var step = CurrentStep(c);
+            if (step == null || step.CanActions == null || step.CanActions.Count == 0) return;
+            var exits = step.CanActions.Where(a => a != null && string.Equals((a.Timing ?? string.Empty).Trim(), "Exit", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exits.Count == 0) return;
+            var canDev = PickDevice(DeviceCategory.CanBus, c.CabinetIndex) as CanBusDevice;
+            if (canDev == null) return;
+            var matrix = FindMatrixDevice(c);
+            string ignore;
+            try
+            {
+                if (matrix != null) matrix.ExecuteForChannel(c.Name, "SELECT", c.Name, out ignore);
+                foreach (var a in exits)
+                {
+                    string info;
+                    var ok = SendCanAction(c, canDev, a, 1, out info);
+                    AddCanLog(c, DateTime.Now, a, ok, info);
+                }
+            }
+            finally
+            {
+                if (matrix != null) { try { matrix.Execute("OPENALL", null, out ignore); } catch { } }
+            }
+        }
+
+        private static List<RecipeCanAction> ParseCanActions(string json)
+        {
+            var list = new List<RecipeCanAction>();
+            if (string.IsNullOrWhiteSpace(json)) return list;
+            try
+            {
+                var arr = JArray.Parse(json);
+                var seq = 0;
+                foreach (var t in arr.OfType<JObject>())
+                {
+                    var a = t.ToObject<RecipeCanAction>();
+                    if (a == null) continue;
+                    seq++;
+                    if (a.Seq <= 0) a.Seq = seq;
+                    list.Add(a);
+                }
+            }
+            catch (Exception ex) { Logger.Warn("解析配方 CAN 指令失败: " + ex.Message); }
+            return list;
+        }
+
+        private int RemainingVirtualSeconds(ChannelRuntime c, int stepIndex)
+        {
+            if (c == null || c.Steps == null || stepIndex < 0 || stepIndex >= c.Steps.Count) return 0;
+            var total = 0;
+            for (var i = stepIndex; i < c.Steps.Count; i++) total += Math.Max(1, c.Steps[i].SourceDurationSeconds);
+            return total;
         }
 
         // ---------------- MES 对接 ----------------
@@ -1231,14 +1723,15 @@ namespace XXT.Application
             lock (_tickLock)
             {
                 var c = _channels[index];
-                if (c.State != ChannelState.Idle && c.State != ChannelState.Ready) { LastStartError = "通道当前非空闲状态"; return false; }
-                var recipe = _recipeRepo.GetById(recipeId);
-                if (recipe == null) { LastStartError = "配方不存在"; return false; }
-                if (!_settings.Simulation && !HasDevice(DeviceCategory.TemperatureChamber, c.CabinetIndex))
+                if (c.State != ChannelState.Idle && c.State != ChannelState.Ready)
                 {
-                    LastStartError = "库位 " + SettingsService.CabinetLetter(c.CabinetIndex) + " 温箱未配置或离线";
+                    LastStartError = c.State == ChannelState.Disabled ? "位置已禁用，请先右键「位置启用」"
+                        : (c.State == ChannelState.NoProduct ? "位置标记为无产品，请先右键「位置启用」"
+                        : (c.State == ChannelState.Paused ? "通道已暂停，请先继续或停止测试" : "通道当前非空闲状态"));
                     return false;
                 }
+                var recipe = _recipeRepo.GetById(recipeId);
+                if (recipe == null) { LastStartError = "配方不存在"; return false; }
                 var cleanSn = string.IsNullOrWhiteSpace(sn) ? string.Empty : sn.Trim();
                 var fromScan = c.State == ChannelState.Ready;
                 if (fromScan)
@@ -1323,11 +1816,107 @@ namespace XXT.Application
             lock (_tickLock)
             {
                 var c = _channels[index];
-                if (c.State != ChannelState.Running && c.State != ChannelState.Fault) return false;
+                if (c.State != ChannelState.Running && c.State != ChannelState.Paused && c.State != ChannelState.Fault) return false;
                 Logger.Warn("通道 " + c.Name + " 手动停止: " + c.Sn);
                 ResetInternal(c, "手动停止");
                 return true;
             }
+        }
+
+        /// <summary>暂停单个通道：冻结工艺计时/采样/CAN 轮询，保留输出与已运行进度。</summary>
+        public bool PauseChannel(int index)
+        {
+            if (index < 0 || index >= ChannelCount) return false;
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.Running) return false;
+                c.State = ChannelState.Paused;
+                c.Message = "已暂停";
+                Logger.Info("通道 " + c.Name + " 已暂停（" + c.Sn + "，已运行 " + c.ElapsedSeconds + " 秒）。");
+                return true;
+            }
+        }
+
+        /// <summary>继续单个已暂停通道：恢复工艺计时与轮询。</summary>
+        public bool ResumeChannel(int index)
+        {
+            if (index < 0 || index >= ChannelCount) return false;
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.Paused) return false;
+                c.State = ChannelState.Running;
+                c.Message = c.PowerStarting ? "正在启动：上电准备中…" : ((string.IsNullOrEmpty(c.StepName) ? "老化" : c.StepName) + "中");
+                Logger.Info("通道 " + c.Name + " 继续运行（" + c.Sn + "）。");
+                return true;
+            }
+        }
+
+        /// <summary>暂停整个库位：把库位内所有运行中通道置为暂停，返回暂停数量。</summary>
+        public int PauseCabinet(int cabinetIndex, out int pausedCount)
+        {
+            pausedCount = 0;
+            if (cabinetIndex < 0 || cabinetIndex >= CabinetCount || _channels == null) return 0;
+            lock (_tickLock)
+            {
+                foreach (var c in _channels)
+                {
+                    if (c.CabinetIndex != cabinetIndex || c.State != ChannelState.Running) continue;
+                    c.State = ChannelState.Paused;
+                    c.Message = "已暂停";
+                    pausedCount++;
+                }
+                if (pausedCount > 0) Logger.Info("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 已暂停 " + pausedCount + " 个通道。");
+                return pausedCount;
+            }
+        }
+
+        /// <summary>继续整个库位：把库位内所有已暂停通道恢复为运行，返回恢复数量。</summary>
+        public int ResumeCabinet(int cabinetIndex, out int resumedCount)
+        {
+            resumedCount = 0;
+            if (cabinetIndex < 0 || cabinetIndex >= CabinetCount || _channels == null) return 0;
+            lock (_tickLock)
+            {
+                foreach (var c in _channels)
+                {
+                    if (c.CabinetIndex != cabinetIndex || c.State != ChannelState.Paused) continue;
+                    c.State = ChannelState.Running;
+                    c.Message = c.PowerStarting ? "正在启动：上电准备中…" : ((string.IsNullOrEmpty(c.StepName) ? "老化" : c.StepName) + "中");
+                    resumedCount++;
+                }
+                if (resumedCount > 0) Logger.Info("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 已继续运行 " + resumedCount + " 个通道。");
+                return resumedCount;
+            }
+        }
+
+        /// <summary>停止整个库位：把库位内所有运行/暂停/故障通道复位为空闲，返回停止数量。</summary>
+        public int StopCabinet(int cabinetIndex, out string error)
+        {
+            error = null;
+            if (cabinetIndex < 0 || cabinetIndex >= CabinetCount || _channels == null) { error = "库位不存在"; return 0; }
+            var count = 0;
+            lock (_tickLock)
+            {
+                foreach (var c in _channels)
+                {
+                    if (c.CabinetIndex != cabinetIndex) continue;
+                    if (c.State != ChannelState.Running && c.State != ChannelState.Paused && c.State != ChannelState.Fault) continue;
+                    Logger.Warn("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 一键停止：通道 " + c.Name + "（" + c.Sn + "）");
+                    ResetInternal(c, "库位停止");
+                    count++;
+                }
+                if (count > 0)
+                {
+                    Logger.Info("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 已停止 " + count + " 个通道。");
+                }
+                else
+                {
+                    error = "库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 当前没有运行或暂停的通道";
+                }
+            }
+            return count;
         }
 
         public bool ResetChannel(int index)
@@ -1338,6 +1927,121 @@ namespace XXT.Application
                 var c = _channels[index];
                 ResetInternal(c, "手动复位");
                 return true;
+            }
+        }
+
+        /// <summary>清除单个不良：仅把处于「不良」的通道复位为空闲（不影响测试记录）。</summary>
+        public bool ClearFailChannel(int index, out string error)
+        {
+            error = null;
+            if (index < 0 || index >= ChannelCount) { error = "位置超出当前布局范围"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.Fail) { error = "位置 " + c.Name + " 当前不是不良状态"; return false; }
+                ResetInternal(c, "已清除不良");
+                Logger.Info("位置 " + c.Name + " 已清除不良状态。");
+                return true;
+            }
+        }
+
+        /// <summary>清除所有不良：把所有处于「不良」的通道复位为空闲，返回清除数量。</summary>
+        public int ClearAllFail(out string error)
+        {
+            error = null;
+            var count = 0;
+            lock (_tickLock)
+            {
+                if (_channels == null) return 0;
+                foreach (var c in _channels)
+                {
+                    if (c.State != ChannelState.Fail) continue;
+                    ResetInternal(c, "已清除不良");
+                    count++;
+                }
+                if (count > 0) Logger.Info("已清除所有不良：共 " + count + " 个通道。");
+                else error = "当前没有不良通道";
+            }
+            return count;
+        }
+
+        /// <summary>设置当前位置无产品：非运行状态下标记为「无产品」（不参与自动启动/库位启动，扫码前需先启用）。</summary>
+        public bool SetNoProduct(int index, out string error)
+        {
+            error = null;
+            if (index < 0 || index >= ChannelCount) { error = "位置超出当前布局范围"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State == ChannelState.Running || c.State == ChannelState.Paused) { error = "位置 " + c.Name + " 正在运行或暂停中，不能设置为无产品"; return false; }
+                ResetInternal(c, "无产品");
+                c.LastRecord = null;
+                c.LastCsvPath = string.Empty;
+                c.LastMesStatus = string.Empty;
+                c.CanLog.Clear();
+                c.State = ChannelState.NoProduct;
+                c.Message = "无产品";
+                Logger.Info("位置 " + c.Name + " 已设置为无产品。");
+                return true;
+            }
+        }
+
+        /// <summary>位置禁用：非运行状态下标记为「已禁用」（不参与启动与扫码上料，需先启用）。</summary>
+        public bool SetDisabled(int index, out string error)
+        {
+            error = null;
+            if (index < 0 || index >= ChannelCount) { error = "位置超出当前布局范围"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State == ChannelState.Running || c.State == ChannelState.Paused) { error = "位置 " + c.Name + " 正在运行或暂停中，不能禁用"; return false; }
+                ResetInternal(c, "位置已禁用");
+                c.LastRecord = null;
+                c.LastCsvPath = string.Empty;
+                c.LastMesStatus = string.Empty;
+                c.CanLog.Clear();
+                c.State = ChannelState.Disabled;
+                c.Message = "位置已禁用";
+                Logger.Info("位置 " + c.Name + " 已禁用。");
+                return true;
+            }
+        }
+
+        /// <summary>位置启用：把「无产品/已禁用」恢复为空闲可上料状态。</summary>
+        public bool EnableChannel(int index, out string error)
+        {
+            error = null;
+            if (index < 0 || index >= ChannelCount) { error = "位置超出当前布局范围"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (c.State != ChannelState.NoProduct && c.State != ChannelState.Disabled)
+                {
+                    error = "位置 " + c.Name + " 当前无需启用（" + DisplayNames.Of(c.State) + "）";
+                    return false;
+                }
+                ResetInternal(c, "待机");
+                Logger.Info("位置 " + c.Name + " 已启用。");
+                return true;
+            }
+        }
+
+        /// <summary>手动上传 MES：把该通道最近一次完成的测试记录重新上传到 MES（测试数据/过站/文件按配置）。</summary>
+        public bool ManualMesUpload(int index, string operatorName, out string message)
+        {
+            message = null;
+            if (index < 0 || index >= ChannelCount) { message = "位置超出当前布局范围"; return false; }
+            lock (_tickLock)
+            {
+                var c = _channels[index];
+                if (_settings.MesMode == MesMode.Disabled) { message = "MES 未启用，请先在系统设置中配置 MES 模式"; return false; }
+                if (c.LastRecord == null) { message = "位置 " + c.Name + " 暂无测试记录可上传"; return false; }
+                var status = TryMesUpload(c, c.LastRecord, c.LastCsvPath ?? string.Empty);
+                if (string.IsNullOrEmpty(status)) { message = "未启用任何 MES 上传项（上传数据/过站/文件均关闭）"; return false; }
+                c.LastMesStatus = status;
+                message = status;
+                Logger.Info("位置 " + c.Name + " 手动上传 MES（" + (operatorName ?? string.Empty) + "）：" + status + "（条码 " + c.LastRecord.Sn + "）");
+                return status == "MES已上传";
             }
         }
 
@@ -1359,7 +2063,11 @@ namespace XXT.Application
                 }
                 if (c.State != ChannelState.Idle)
                 {
-                    error = "位置 " + c.Name + " 当前为" + DisplayNames.Of(c.State) + "，不能上料";
+                    error = c.State == ChannelState.Disabled
+                        ? "位置 " + c.Name + " 已禁用，请先右键「位置启用」"
+                        : (c.State == ChannelState.NoProduct
+                            ? "位置 " + c.Name + " 标记为无产品，请先右键「位置启用」"
+                            : "位置 " + c.Name + " 当前为" + DisplayNames.Of(c.State) + "，不能上料");
                     return false;
                 }
                 foreach (var other in _channels)
@@ -1405,6 +2113,10 @@ namespace XXT.Application
                 c.NextActionTick = 4 + _rnd.Next(8);
                 c.History.Clear();
                 c.HistoryTimes.Clear();
+                c.LastRecord = null;
+                c.LastCsvPath = string.Empty;
+                c.LastMesStatus = string.Empty;
+                c.CanLog.Clear();
                 Logger.Info("位置 " + c.Name + " 扫码上料: " + clean + "（操作员 " + (string.IsNullOrEmpty(operatorName) ? "操作员" : operatorName) + "）" +
                             (scanChecked ? "，MES 校验通过" + (string.IsNullOrEmpty(c.WorkOrder) ? string.Empty : "，工单 " + c.WorkOrder) : string.Empty));
                 return true;
@@ -1487,6 +2199,7 @@ namespace XXT.Application
                     c.SumTemp = c.CurrentTemp * Math.Max(1, elapsed);
                     c.SampleCount = Math.Max(1, elapsed);
                     c.Progress = elapsed * 100.0 / c.DurationSeconds;
+                    c.PowerStarting = false;
                     c.Message = (step == null ? "老化" : step.Name) + "中";
 
                     c.History.Clear();
@@ -1521,6 +2234,7 @@ namespace XXT.Application
                     pass.SampleCount = Math.Max(1, pass.DurationSeconds);
                     pass.Progress = 100;
                     pass.State = ChannelState.Pass;
+                    pass.PowerStarting = false;
                     pass.Message = "老化完成，判定良品";
                     pass.NextActionTick = 60;
                     pass.History.Clear();
@@ -1536,7 +2250,7 @@ namespace XXT.Application
                     pass.EndTime = DateTime.Now;
                 }
 
-                var running = _channels.Where(x => x.State == ChannelState.Running).ToList();
+                var running = _channels.Where(x => x.State == ChannelState.Running || x.State == ChannelState.Paused).ToList();
                 _avgTemp = running.Count > 0 ? running.Average(x => x.CurrentTemp) : 25.0;
             }
         }
@@ -1578,7 +2292,7 @@ namespace XXT.Application
 
         private void UpdateTrend(DateTime now)
         {
-            var running = _channels.Where(c => c.State == ChannelState.Running).ToList();
+            var running = _channels.Where(c => c.State == ChannelState.Running || c.State == ChannelState.Paused).ToList();
             if (running.Count > 0)
             {
                 _avgTemp = running.Average(c => c.CurrentTemp);
@@ -1602,6 +2316,12 @@ namespace XXT.Application
             {
                 stepText = "正在启动";
             }
+            else if (c.State == ChannelState.Paused)
+            {
+                stepText = c.Steps != null && c.Steps.Count > 0
+                    ? "已暂停 · 步骤 " + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName
+                    : "已暂停";
+            }
             return new ChannelSnapshot
             {
                 Index = c.Index,
@@ -1613,12 +2333,12 @@ namespace XXT.Application
                 PositionCode = SlotCodeParser.FormatPosition(c.Index, _slotRows, _slotCols),
                 SlotText = "第 " + (c.Row + 1) + " 行 第 " + (c.Col + 1) + " 列",
                 State = c.State,
-                StateText = c.PowerStarting ? "正在启动" : DisplayNames.Of(c.State),
+                StateText = c.State == ChannelState.Running && c.PowerStarting ? "正在启动" : DisplayNames.Of(c.State),
                 PowerStarting = c.PowerStarting,
                 Sn = c.Sn ?? string.Empty,
                 RecipeName = c.RecipeName ?? string.Empty,
                 Model = c.Model ?? string.Empty,
-                TargetTemp = (c.State == ChannelState.Idle || c.State == ChannelState.Ready) ? 0 : c.TargetTemp,
+                TargetTemp = (c.State == ChannelState.Idle || c.State == ChannelState.Ready || c.State == ChannelState.NoProduct || c.State == ChannelState.Disabled) ? 0 : c.TargetTemp,
                 CurrentTemp = Math.Round(c.CurrentTemp, 1),
                 Progress = Math.Round(c.Progress, 1),
                 ElapsedSeconds = c.ElapsedSeconds,
@@ -1630,6 +2350,15 @@ namespace XXT.Application
                 StepName = c.StepName ?? string.Empty,
                 StepText = stepText,
                 WorkOrder = c.WorkOrder ?? string.Empty,
+                MeasuredVoltage = Math.Round(c.MeasuredVoltage, 3),
+                MeasuredCurrent = Math.Round(c.MeasuredCurrent, 3),
+                MeasuredHumidity = Math.Round(c.MeasuredHumidity, 1),
+                HasMeasuredVoltage = c.HasVoltage,
+                HasMeasuredCurrent = c.HasCurrent,
+                HasMeasuredHumidity = c.HasHumidity,
+                LitText = !string.IsNullOrEmpty(c.LitState) ? c.LitState : (c.Recipe != null && (c.Recipe.RequireLit || (c.CanActions != null && c.CanActions.Count > 0)) ? "未点亮" : string.Empty),
+                FailReason = c.FailReason ?? string.Empty,
+                LastMesStatus = c.LastMesStatus ?? string.Empty,
                 History = c.History.Skip(Math.Max(0, c.History.Count - 40)).ToList()
             };
         }
@@ -1682,11 +2411,11 @@ namespace XXT.Application
                             if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
                             else if (c.ElapsedSeconds > s.StartAt) status = "已中断";
                         }
-                        else if (c.State == ChannelState.Running)
+                        else if (c.State == ChannelState.Running || c.State == ChannelState.Paused)
                         {
                             if (c.PowerStarting) status = "待启动";
                             else if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
-                            else if (s.Index == c.StepIndex) status = "进行中";
+                            else if (s.Index == c.StepIndex) status = c.State == ChannelState.Paused ? "已暂停" : "进行中";
                         }
                         detail.Steps.Add(new ChannelStepInfo
                         {
@@ -1695,6 +2424,7 @@ namespace XXT.Application
                             DurationSeconds = s.SourceDurationSeconds > 0 ? s.SourceDurationSeconds : s.DurationSeconds,
                             DurationText = FormatDuration(s.SourceDurationSeconds > 0 ? s.SourceDurationSeconds : s.DurationSeconds),
                             SetTemperature = Math.Round(s.SetTemperature, 1),
+                            SetHumidity = Math.Round(s.SetHumidity, 1),
                             SetVoltage = Math.Round(s.SetVoltage, 1),
                             SetCurrent = Math.Round(s.SetCurrent, 2),
                             LoadOn = s.LoadOn,
@@ -1717,6 +2447,7 @@ namespace XXT.Application
                     catch { }
                 }
                 detail.CanSignals = CollectCanSignals(c);
+                detail.CanLog = new List<string>(c.CanLog);
                 try
                 {
                     var canDevices = _devices.DevicesOf(DeviceCategory.CanBus);
@@ -1777,7 +2508,8 @@ namespace XXT.Application
         private static readonly string[] CsvFixedHeaders =
         {
             "采集时间", "通道", "条码", "配方", "步骤", "运行秒", "状态",
-            "实测温度(℃)", "目标温度(℃)", "设定电压(V)", "设定电流(A)", "负载"
+            "实测温度(℃)", "目标温度(℃)", "设定电压(V)", "设定电流(A)", "负载",
+            "实测湿度(%RH)", "实测电压(V)", "实测电流(A)", "点亮状态", "不良原因"
         };
 
         /// <summary>采样到点后的采集：遍历运行中通道（含上电启动阶段），每通道写入一行产品数据。</summary>
@@ -1889,7 +2621,12 @@ namespace XXT.Application
                     (step == null ? c.TargetTemp : step.SetTemperature).ToString("0.0", CultureInfo.InvariantCulture),
                     (step == null ? 0.0 : step.SetVoltage).ToString("0.00", CultureInfo.InvariantCulture),
                     (step == null ? 0.0 : step.SetCurrent).ToString("0.00", CultureInfo.InvariantCulture),
-                    step != null && step.LoadOn ? "开" : "关"
+                    step != null && step.LoadOn ? "开" : "关",
+                    c.HasHumidity ? c.MeasuredHumidity.ToString("0.0", CultureInfo.InvariantCulture) : string.Empty,
+                    c.HasVoltage ? c.MeasuredVoltage.ToString("0.00", CultureInfo.InvariantCulture) : string.Empty,
+                    c.HasCurrent ? c.MeasuredCurrent.ToString("0.000", CultureInfo.InvariantCulture) : string.Empty,
+                    c.LitState ?? string.Empty,
+                    c.FailReason ?? string.Empty
                 };
                 if (c.CsvColumns != null && c.CsvColumns.Count > 0)
                 {
@@ -1954,7 +2691,7 @@ namespace XXT.Application
             var snapshot = new EngineSnapshot
             {
                 Time = now,
-                RunningCount = _channels.Count(c => c.State == ChannelState.Running)
+                RunningCount = _channels.Count(c => c.State == ChannelState.Running || c.State == ChannelState.Paused)
             };
             snapshot.TotalToday = _totalToday;
             snapshot.PassToday = _passToday;
@@ -2012,6 +2749,9 @@ namespace XXT.Application
         private class StepRuntime
         {
             public int Index;
+            /// <summary>对应配方原始步骤序号（1 起；循环展开后同一步骤的多个副本序号相同）。</summary>
+            public int SourceSeq;
+            public RecipeStep Source;
             public string Name;
             public int StartAt;
             public int EndAt;
@@ -2019,9 +2759,24 @@ namespace XXT.Application
             /// <summary>工艺原始时长（秒，仿真压缩前）。</summary>
             public int SourceDurationSeconds;
             public double SetTemperature;
+            public double SetHumidity;
             public double SetVoltage;
             public double SetCurrent;
             public bool LoadOn;
+            public string ChannelScope = string.Empty;
+            public bool CanEnable = true;
+            /// <summary>本步骤 CAN 指令（来自步骤 CanActionsJson；进入/周期/离开本步时发送）。</summary>
+            public List<RecipeCanAction> CanActions = new List<RecipeCanAction>();
+            /// <summary>本步骤实测统计（步骤结束时按本步骤限值汇总判定）。</summary>
+            public double MinVoltage = double.MaxValue;
+            public double MaxVoltage = double.MinValue;
+            public double MinCurrent = double.MaxValue;
+            public double MaxCurrent = double.MinValue;
+            public double MinHumidity = double.MaxValue;
+            public double MaxHumidity = double.MinValue;
+            public int CountV;
+            public int CountI;
+            public int CountHum;
         }
 
         private class ChannelRuntime
@@ -2071,8 +2826,40 @@ namespace XXT.Application
             public List<CanSignalValue> CsvColumns;
             /// <summary>本通道 CSV 创建失败标记，避免每个采样周期重复报错。</summary>
             public bool CsvFailed;
+            /// <summary>实测电压/电流/湿度与统计（采集模块或 CAN 回读；限值判定用）。</summary>
+            public double MeasuredVoltage;
+            public double MeasuredCurrent;
+            public double MeasuredHumidity;
+            public bool HasVoltage;
+            public bool HasCurrent;
+            public bool HasHumidity;
+            public double SumVoltage;
+            public double SumCurrent;
+            public double MinVoltage = double.MaxValue;
+            public double MaxVoltage = double.MinValue;
+            public double MinCurrent = double.MaxValue;
+            public double MaxCurrent = double.MinValue;
+            public double MinHumidity = double.MaxValue;
+            public double MaxHumidity = double.MinValue;
+            public int CountV;
+            public int CountI;
+            public int CountHum;
+            /// <summary>点亮状态：空=未点亮/未启用；"已点亮"；"点亮失败"。</summary>
+            public string LitState = string.Empty;
+            public string FailReason = string.Empty;
+            public int CanFailCount;
+            public int StepSerial;
+            public List<RecipeCanAction> CanActions = new List<RecipeCanAction>();
+            public readonly HashSet<string> CanEnterSent = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<int, DateTime> CanPeriodicLast = new Dictionary<int, DateTime>();
             public readonly List<double> History = new List<double>();
             public readonly List<DateTime> HistoryTimes = new List<DateTime>();
+            /// <summary>最近一次完成的测试记录与 CSV 路径（手动上传 MES 用；下次启动新产品时清空）。</summary>
+            public TestRecord LastRecord;
+            public string LastCsvPath = string.Empty;
+            public string LastMesStatus = string.Empty;
+            /// <summary>最近 CAN 指令交互留存（最多 6 条；本次循环未交互时仍保留上次数据）。</summary>
+            public readonly List<string> CanLog = new List<string>();
         }
     }
 }

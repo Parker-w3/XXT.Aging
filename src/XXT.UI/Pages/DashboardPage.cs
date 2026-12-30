@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using Sunny.UI;
 using XXT.Application;
@@ -18,6 +19,11 @@ namespace XXT.UI.Pages
         private readonly List<CabinetPanel> _cabinetPanels = new List<CabinetPanel>();
         private readonly List<MenuTab> _pageTabs = new List<MenuTab>();
         private ChannelCard[] _channelCards = new ChannelCard[0];
+        private ChannelHoverBubble _bubble;
+        private int _bubbleIndex = -1;
+        private int[] _readyByCabinet = new int[0];
+        private int[] _runningByCabinet = new int[0];
+        private int[] _pausedByCabinet = new int[0];
         private ScanDialog _scanDialog;
         private EngineSnapshot _lastSnapshot;
         private string _layoutKey = string.Empty;
@@ -53,7 +59,10 @@ namespace XXT.UI.Pages
             };
             _btnPrev.Click += delegate { ShowCabinetPage(_pageIndex - 1); };
             _btnNext.Click += delegate { ShowCabinetPage(_pageIndex + 1); };
-            _btnScan.Click += delegate { OpenScanDialog(); };
+            _btnScan.Click += delegate { HideChannelBubble(); OpenScanDialog(); };
+            _btnStartCabinet.Click += delegate { HideChannelBubble(); StartCabinetAt(_pageIndex); };
+            _btnPauseCabinet.Click += delegate { HideChannelBubble(); TogglePauseCabinetAt(_pageIndex); };
+            _btnStopCabinet.Click += delegate { HideChannelBubble(); StopCabinetAt(_pageIndex); };
         }
 
         public int CabinetPageCount { get { return _pageCount; } }
@@ -71,12 +80,6 @@ namespace XXT.UI.Pages
             if (key == _layoutKey) return;
             _layoutKey = key;
 
-            if (_lblDesignHint != null)
-            {
-                _channelsPanel.Controls.Remove(_lblDesignHint);
-                _lblDesignHint.Dispose();
-                _lblDesignHint = null;
-            }
             foreach (var old in _cabinetPanels)
             {
                 _channelsPanel.Controls.Remove(old);
@@ -100,7 +103,7 @@ namespace XXT.UI.Pages
                     Title = "库位 " + letter,
                     SlotRows = rows,
                     SlotCols = cols,
-                    Summary = rows + " 行 × " + cols + " 列 · " + perCabinet + " 路"
+                    Summary = "运行 0 / " + perCabinet
                 };
                 var slotCards = new ChannelCard[perCabinet];
                 for (var slot = 0; slot < perCabinet; slot++)
@@ -128,15 +131,16 @@ namespace XXT.UI.Pages
                         }
                     };
                     var captured = index;
-                    card.CardClick += delegate { OnChannelClick(captured); };
-                    card.CardDoubleClick += delegate { OnChannelDoubleClick(captured); };
+                    card.CardLeftClick += delegate { HideChannelBubble(); OpenChannelDetail(captured); };
+                    card.CardRightClick += delegate(object s, MouseEventArgs e) { OnChannelRightClick(captured, card, e); };
+                    card.MouseEnter += delegate { ShowChannelBubble(captured, Control.MousePosition); };
+                    card.MouseMove += delegate { MoveChannelBubble(); };
+                    card.MouseLeave += delegate { HideChannelBubble(); };
                     slotCards[slot] = card;
                     panel.Controls.Add(card);
                     cards.Add(card);
                 }
                 panel.Cards = slotCards;
-                var cabForStart = cab;
-                panel.StartClicked += delegate { StartCabinetAt(cabForStart); };
                 _cabinetPanels.Add(panel);
                 _channelsPanel.Controls.Add(panel);
 
@@ -149,6 +153,9 @@ namespace XXT.UI.Pages
             }
             _channelCards = cards.ToArray();
             _pageCount = cabinets;
+            _readyByCabinet = new int[cabinets];
+            _runningByCabinet = new int[cabinets];
+            _pausedByCabinet = new int[cabinets];
             if (_pageIndex < 0) _pageIndex = 0;
             if (_pageIndex >= _pageCount) _pageIndex = _pageCount - 1;
             ShowCabinetPage(_pageIndex);
@@ -165,8 +172,8 @@ namespace XXT.UI.Pages
             for (var i = 0; i < _cabinetPanels.Count; i++) _cabinetPanels[i].Visible = i == page;
             _btnPrev.Enabled = page > 0;
             _btnNext.Enabled = page < _pageCount - 1;
+            UpdateCabinetButtons();
             LayoutCabinets();
-            UpdatePageInfo(_lastSnapshot);
         }
 
         protected override void OnLayout(LayoutEventArgs e)
@@ -194,8 +201,8 @@ namespace XXT.UI.Pages
             _mainPanel.SetBounds(0, 110, w, Math.Max(0, h - 110));
             var rightWidth = 360;
             var leftWidth = Math.Max(120, _mainPanel.Width - rightWidth - gap);
-            _channelsHeader.SetBounds(0, 0, leftWidth, 38);
-            _channelsPanel.SetBounds(0, 46, leftWidth, Math.Max(120, _mainPanel.Height - 46));
+            _channelsHeader.SetBounds(0, 0, leftWidth, 46);
+            _channelsPanel.SetBounds(0, 54, leftWidth, Math.Max(120, _mainPanel.Height - 54));
             _rightPanel.SetBounds(leftWidth + gap, 0, rightWidth, _mainPanel.Height);
 
             LayoutChannelsHeader(leftWidth);
@@ -203,28 +210,70 @@ namespace XXT.UI.Pages
 
             var chartHeight = 260;
             _chartCard.SetBounds(0, 0, rightWidth, chartHeight);
-            _chart.SetBounds(8, 54, _chartCard.Width - 16, chartHeight - 64);
+            _chart.SetBounds(8, 42, _chartCard.Width - 16, chartHeight - 52);
             _alarmCard.SetBounds(0, chartHeight + gap, rightWidth, Math.Max(130, _mainPanel.Height - chartHeight - gap));
-            _alarmFeed.SetBounds(6, 56, _alarmCard.Width - 12, Math.Max(30, _alarmCard.Height - 68));
+            _alarmFeed.SetBounds(6, 46, _alarmCard.Width - 12, Math.Max(30, _alarmCard.Height - 58));
         }
 
         private void LayoutChannelsHeader(int leftWidth)
         {
             var x = 8;
-            _btnPrev.SetBounds(x, 5, 28, 28);
+            _btnPrev.SetBounds(x, 9, 28, 28);
             x += 30;
             foreach (var tab in _pageTabs)
             {
-                tab.SetBounds(x, 2, 92, 34);
+                tab.SetBounds(x, 6, 92, 34);
                 x += 92;
             }
-            _btnNext.SetBounds(x + 2, 5, 28, 28);
+            _btnNext.SetBounds(x + 2, 9, 28, 28);
             x += 34;
-            var scanW = 100;
-            _btnScan.SetBounds(Math.Max(x + 8, leftWidth - 10 - scanW), 5, scanW, 28);
-            var infoX = x + 8;
-            var infoW = Math.Max(0, _btnScan.Left - 10 - infoX);
-            _lblPageInfo.SetBounds(infoX, 0, infoW, 38);
+            // 右侧动作按钮组：启动本库位 / 暂停(继续)本库位 / 停止本库位 / 扫码上料，统一放大并排
+            const int gap = 8;
+            var available = Math.Max(200, leftWidth - 10 - (x + 8));
+            var actionW = Math.Min(142, Math.Max(92, (available - gap * 3) / 4));
+            const int actionH = 36;
+            const int actionY = 5;
+            var scanX = leftWidth - 10 - actionW;
+            _btnScan.SetBounds(scanX, actionY, actionW, actionH);
+            var stopX = scanX - gap - actionW;
+            _btnStopCabinet.SetBounds(stopX, actionY, actionW, actionH);
+            var pauseX = stopX - gap - actionW;
+            _btnPauseCabinet.SetBounds(pauseX, actionY, actionW, actionH);
+            var startX = pauseX - gap - actionW;
+            _btnStartCabinet.SetBounds(startX, actionY, actionW, actionH);
+        }
+
+        /// <summary>按当前库位运行状态刷新「启动 / 暂停(继续) / 停止」按钮：启动后启动变灰、暂停与停止变亮。</summary>
+        private void UpdateCabinetButtons()
+        {
+            var p = _pageIndex;
+            var ready = p >= 0 && p < _readyByCabinet.Length ? _readyByCabinet[p] : 0;
+            var running = p >= 0 && p < _runningByCabinet.Length ? _runningByCabinet[p] : 0;
+            var paused = p >= 0 && p < _pausedByCabinet.Length ? _pausedByCabinet[p] : 0;
+            var active = running + paused;
+            _btnStartCabinet.Enabled = ready > 0 && active == 0;
+            _btnPauseCabinet.Enabled = active > 0;
+            _btnStopCabinet.Enabled = active > 0;
+
+            var resumeMode = active > 0 && running == 0;
+            _btnPauseCabinet.Text = resumeMode ? "继续本库位" : "暂停本库位";
+            if (resumeMode)
+            {
+                _btnPauseCabinet.FillColor = System.Drawing.Color.FromArgb(21, 101, 192);
+                _btnPauseCabinet.FillHoverColor = System.Drawing.Color.FromArgb(45, 123, 208);
+                _btnPauseCabinet.FillPressColor = System.Drawing.Color.FromArgb(15, 80, 155);
+                _btnPauseCabinet.FillSelectedColor = System.Drawing.Color.FromArgb(21, 101, 192);
+                _btnPauseCabinet.RectColor = System.Drawing.Color.FromArgb(13, 71, 138);
+            }
+            else
+            {
+                _btnPauseCabinet.FillColor = System.Drawing.Color.FromArgb(217, 119, 6);
+                _btnPauseCabinet.FillHoverColor = System.Drawing.Color.FromArgb(232, 135, 24);
+                _btnPauseCabinet.FillPressColor = System.Drawing.Color.FromArgb(180, 95, 4);
+                _btnPauseCabinet.FillSelectedColor = System.Drawing.Color.FromArgb(217, 119, 6);
+                _btnPauseCabinet.RectColor = System.Drawing.Color.FromArgb(168, 90, 4);
+            }
+            _btnPauseCabinet.Invalidate();
         }
 
         /// <summary>每页只显示一个库位，铺满通道区域（不出现滚动条）。</summary>
@@ -241,29 +290,6 @@ namespace XXT.UI.Pages
             }
         }
 
-        private void UpdatePageInfo(EngineSnapshot snapshot)
-        {
-            if (_lblPageInfo == null) return;
-            var settings = _services.Settings;
-            var rows = settings.SlotRows;
-            var cols = settings.SlotCols;
-            var text = "第 " + (_pageIndex + 1) + " / " + Math.Max(1, _pageCount) + " 页 · " + rows + " 行 × " + cols + " 列";
-            if (snapshot != null && _pageIndex >= 0 && _pageIndex < _cabinetPanels.Count)
-            {
-                var per = rows * cols;
-                var running = 0;
-                var ready = 0;
-                for (var i = _pageIndex * per; i < (_pageIndex + 1) * per && i < snapshot.Channels.Count; i++)
-                {
-                    var st = snapshot.Channels[i].State;
-                    if (st == ChannelState.Running) running++;
-                    else if (st == ChannelState.Ready) ready++;
-                }
-                text += " · 运行 " + running + " · 已上料 " + ready;
-            }
-            _lblPageInfo.Text = text;
-        }
-
         public void OnActivated()
         {
             if (!_subscribed)
@@ -277,7 +303,7 @@ namespace XXT.UI.Pages
             else
             {
                 _cards[0].Value = "0 / " + _services.Settings.ChannelCount;
-                UpdatePageInfo(null);
+                UpdateCabinetButtons();
             }
             LayoutPage();
             LoadAlarms();
@@ -333,24 +359,31 @@ namespace XXT.UI.Pages
             _cards[1].Subtitle = "良品 " + snapshot.PassToday + " · 不良 " + snapshot.FailToday;
 
             _cards[2].Value = snapshot.YieldPercent.ToString("0.0");
-            _cards[2].Subtitle = snapshot.TotalToday == 0 ? "等待首批测试完成" : "按判定结果实时统计";
+            _cards[2].Subtitle = string.Empty;
 
             _cards[3].Value = snapshot.AvgTemp.ToString("0.0");
-            _cards[3].Subtitle = "运行通道平均温度";
+            _cards[3].Subtitle = string.Empty;
 
             _cards[4].Value = snapshot.UnackAlarms.ToString();
-            _cards[4].Subtitle = snapshot.UnackAlarms > 0 ? "请及时确认处理" : "当前无未确认报警";
+            _cards[4].Subtitle = string.Empty;
 
             for (var i = 0; i < _channelCards.Length && i < snapshot.Channels.Count; i++)
             {
                 _channelCards[i].Data = snapshot.Channels[i];
             }
 
-            // 更新每个库位的运行统计
+            // 更新每个库位的运行统计（运行 / 暂停 / 待启动）
             var perCabinet = Math.Max(1, _services.Settings.SlotRows * _services.Settings.SlotCols);
+            if (_readyByCabinet.Length != _cabinetPanels.Count)
+            {
+                _readyByCabinet = new int[_cabinetPanels.Count];
+                _runningByCabinet = new int[_cabinetPanels.Count];
+                _pausedByCabinet = new int[_cabinetPanels.Count];
+            }
             for (var p = 0; p < _cabinetPanels.Count; p++)
             {
                 var running = 0;
+                var paused = 0;
                 var ready = 0;
                 var starting = 0;
                 for (var s = 0; s < perCabinet; s++)
@@ -363,16 +396,22 @@ namespace XXT.UI.Pages
                         running++;
                         if (ch.PowerStarting) starting++;
                     }
+                    else if (ch.State == ChannelState.Paused) paused++;
                     else if (ch.State == ChannelState.Ready) ready++;
                 }
-                var summary = _services.Settings.SlotRows + " 行 × " + _services.Settings.SlotCols + " 列 · 运行 " + running + " / " + perCabinet;
+                _readyByCabinet[p] = ready;
+                _runningByCabinet[p] = running;
+                _pausedByCabinet[p] = paused;
+                var summary = "运行 " + running + " / " + perCabinet;
+                if (paused > 0) summary += " · 暂停 " + paused;
                 if (starting > 0) summary += " · 启动中 " + starting;
-                if (ready > 0) summary += " · 已上料 " + ready;
+                if (ready > 0) summary += " · 待启动 " + ready;
                 _cabinetPanels[p].Summary = summary;
-                _cabinetPanels[p].CanStart = ready > 0;
+                _cabinetPanels[p].CanStart = ready > 0 && running + paused == 0;
             }
+            UpdateCabinetButtons();
+            RefreshChannelBubble();
 
-            UpdatePageInfo(snapshot);
             _chart.SetData(snapshot.Trend);
         }
 
@@ -398,63 +437,255 @@ namespace XXT.UI.Pages
             var letter = SettingsService.CabinetLetter(cabinetIndex);
             if (!string.IsNullOrEmpty(error)) Ui.Info(this, "库位 " + letter + " 已启动 " + started + " 个通道；" + error);
             else Ui.Info(this, "库位 " + letter + " 已启动 " + started + " 个通道（正在启动，上电到位后开始计时）。");
+            RefreshNow();
         }
 
-        private void OnChannelClick(int index)
+        /// <summary>暂停 / 继续当前库位：有暂停中的通道时点击 = 继续；否则暂停全部运行中通道。</summary>
+        private void TogglePauseCabinetAt(int cabinetIndex)
         {
-            var snapshot = _lastSnapshot ?? _services.Engine.CurrentSnapshot();
-            if (snapshot == null)
+            var letter = SettingsService.CabinetLetter(cabinetIndex);
+            var snapshot = _lastSnapshot;
+            var paused = 0;
+            var running = 0;
+            if (snapshot != null)
             {
-                Ui.Info(this, "尚未获取到通道状态，请稍候。");
-                return;
+                foreach (var ch in snapshot.Channels)
+                {
+                    if (ch.CabinetIndex != cabinetIndex) continue;
+                    if (ch.State == ChannelState.Paused) paused++;
+                    else if (ch.State == ChannelState.Running) running++;
+                }
             }
-            if (index < 0 || index >= snapshot.Channels.Count) return;
-            var channel = snapshot.Channels[index];
-            var operatorName = _user != null ? _user.UserName : "操作员";
-            switch (channel.State)
+            if (paused > 0 && running == 0)
             {
-                case ChannelState.Idle:
-                case ChannelState.Ready:
-                {
-                    var recipes = _services.Recipes.GetEnabled();
-                    if (recipes.Count == 0)
-                    {
-                        Ui.Info(this, "暂无启用的配方，请先在「配方管理」中启用配方。");
-                        return;
-                    }
-                    var ok = _services.Engine.StartChannel(index, null, recipes[0].Id, operatorName);
-                    if (!ok) Ui.Info(this, "通道启动失败：" + (_services.Engine.LastStartError ?? "请稍后重试。"));
-                    break;
-                }
-                case ChannelState.Running:
-                {
-                    if (Ui.Confirm(this, "确认停止通道 " + channel.Name + "（" + channel.Sn + "）的老化测试？"))
-                    {
-                        _services.Engine.StopChannel(index);
-                    }
-                    break;
-                }
-                default:
-                    _services.Engine.ResetChannel(index);
-                    break;
+                int resumed;
+                _services.Engine.ResumeCabinet(cabinetIndex, out resumed);
+                if (resumed > 0) Ui.Info(this, "库位 " + letter + " 已继续运行 " + resumed + " 个通道。");
             }
+            else if (running > 0)
+            {
+                int pausedCount;
+                _services.Engine.PauseCabinet(cabinetIndex, out pausedCount);
+                if (pausedCount > 0) Ui.Info(this, "库位 " + letter + " 已暂停 " + pausedCount + " 个通道（计时冻结）。");
+            }
+            else
+            {
+                Ui.Info(this, "库位 " + letter + " 当前没有运行中的通道。");
+            }
+            RefreshNow();
         }
 
-        /// <summary>双击产品卡片：弹出该产品的详细数据窗口（基本数据 + 温度曲线 + 步骤 + 历史记录）。</summary>
-        private void OnChannelDoubleClick(int index)
+        /// <summary>停止当前库位全部运行/暂停/故障通道（需确认）。</summary>
+        private void StopCabinetAt(int cabinetIndex)
         {
-            var snapshot = _lastSnapshot ?? _services.Engine.CurrentSnapshot();
-            if (snapshot == null || index < 0 || index >= snapshot.Channels.Count) return;
-            var channel = snapshot.Channels[index];
-            if (channel.State == ChannelState.Idle && string.IsNullOrEmpty(channel.Sn))
-            {
-                Ui.Info(this, "位置 " + channel.Name + " 暂未上料，请先扫码上料后再查看产品详细数据。");
-                return;
-            }
+            var letter = SettingsService.CabinetLetter(cabinetIndex);
+            if (!Ui.Confirm(this, "确认停止库位 " + letter + " 的全部运行/暂停通道？未完成的测试将中止，不会生成良品记录。", "停止库位确认")) return;
+            string error;
+            var stopped = _services.Engine.StopCabinet(cabinetIndex, out error);
+            if (stopped > 0) Ui.Info(this, "库位 " + letter + " 已停止 " + stopped + " 个通道。");
+            else Ui.Info(this, error ?? "当前没有运行或暂停的通道。");
+            RefreshNow();
+        }
+
+        private void OpenChannelDetail(int index)
+        {
             using (var dialog = new ProductDetailDialog(_services, index))
             {
                 dialog.ShowDialog(FindForm());
             }
+        }
+
+        /// <summary>单击右键：通道操作菜单（清除不良、无产品/禁用/启用、手动上传 MES 等）。</summary>
+        private void OnChannelRightClick(int index, ChannelCard card, MouseEventArgs e)
+        {
+            HideChannelBubble();
+            var snapshot = _lastSnapshot ?? _services.Engine.CurrentSnapshot();
+            if (snapshot == null || index < 0 || index >= snapshot.Channels.Count) return;
+            var ch = snapshot.Channels[index];
+            var menu = new ContextMenuStrip
+            {
+                Font = Theme.Font(9.2f),
+                ShowImageMargin = false,
+                RenderMode = ToolStripRenderMode.System
+            };
+            menu.Items.Add("查看详细数据", null, delegate { OpenChannelDetail(index); });
+            menu.Items.Add(new ToolStripSeparator());
+            var startItem = new ToolStripMenuItem("启动测试", null, delegate { StartSingleChannel(index); });
+            startItem.Enabled = ch.State == ChannelState.Idle || ch.State == ChannelState.Ready;
+            menu.Items.Add(startItem);
+            var pauseItem = new ToolStripMenuItem("暂停测试", null, delegate { PauseSingleChannel(index); });
+            pauseItem.Enabled = ch.State == ChannelState.Running;
+            menu.Items.Add(pauseItem);
+            var resumeItem = new ToolStripMenuItem("继续测试", null, delegate { ResumeSingleChannel(index); });
+            resumeItem.Enabled = ch.State == ChannelState.Paused;
+            menu.Items.Add(resumeItem);
+            var stopItem = new ToolStripMenuItem("停止测试", null, delegate { StopSingleChannel(index, ch); });
+            stopItem.Enabled = ch.State == ChannelState.Running || ch.State == ChannelState.Paused;
+            menu.Items.Add(stopItem);
+            var resetItem = new ToolStripMenuItem("复位通道", null, delegate { ResetSingleChannel(index); });
+            resetItem.Enabled = ch.State == ChannelState.Pass || ch.State == ChannelState.Fault;
+            menu.Items.Add(resetItem);
+            var unloadItem = new ToolStripMenuItem("下料", null, delegate { UnloadSingleChannel(index); });
+            unloadItem.Enabled = ch.State == ChannelState.Ready;
+            menu.Items.Add(unloadItem);
+            menu.Items.Add(new ToolStripSeparator());
+            var clearOne = new ToolStripMenuItem("清除单个不良", null, delegate { ClearSingleFail(index); });
+            clearOne.Enabled = ch.State == ChannelState.Fail;
+            menu.Items.Add(clearOne);
+            var anyFail = snapshot.Channels.Any(c => c.State == ChannelState.Fail);
+            var clearAll = new ToolStripMenuItem("清除所有不良", null, delegate { ClearAllFail(); });
+            clearAll.Enabled = anyFail;
+            menu.Items.Add(clearAll);
+            menu.Items.Add(new ToolStripSeparator());
+            var noProduct = new ToolStripMenuItem("设置当前位置无产品", null, delegate { SetNoProduct(index, ch); });
+            noProduct.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.NoProduct;
+            menu.Items.Add(noProduct);
+            var disable = new ToolStripMenuItem("位置禁用", null, delegate { SetDisabled(index, ch); });
+            disable.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.Disabled;
+            menu.Items.Add(disable);
+            var enable = new ToolStripMenuItem("位置启用", null, delegate { EnableChannel(index); });
+            enable.Enabled = ch.State == ChannelState.NoProduct || ch.State == ChannelState.Disabled;
+            menu.Items.Add(enable);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("手动上传 MES", null, delegate { ManualUploadMes(index); });
+            menu.Show(card, e.Location);
+        }
+
+        private void RefreshNow()
+        {
+            try { ApplySnapshot(_services.Engine.CurrentSnapshot()); } catch { }
+        }
+
+        private void StartSingleChannel(int index)
+        {
+            var recipes = _services.Recipes.GetEnabled();
+            if (recipes.Count == 0)
+            {
+                Ui.Info(this, "暂无启用的配方，请先在「配方管理」中启用配方。");
+                return;
+            }
+            var operatorName = _user != null ? _user.UserName : "操作员";
+            if (!_services.Engine.StartChannel(index, null, recipes[0].Id, operatorName))
+            {
+                Ui.Info(this, "通道启动失败：" + (_services.Engine.LastStartError ?? "请稍后重试。"));
+            }
+            RefreshNow();
+        }
+
+        private void StopSingleChannel(int index, ChannelSnapshot ch)
+        {
+            if (Ui.Confirm(this, "确认停止通道 " + ch.Name + "（" + ch.Sn + "）的老化测试？"))
+            {
+                _services.Engine.StopChannel(index);
+                RefreshNow();
+            }
+        }
+
+        private void PauseSingleChannel(int index)
+        {
+            _services.Engine.PauseChannel(index);
+            RefreshNow();
+        }
+
+        private void ResumeSingleChannel(int index)
+        {
+            _services.Engine.ResumeChannel(index);
+            RefreshNow();
+        }
+
+        private void ResetSingleChannel(int index)
+        {
+            _services.Engine.ResetChannel(index);
+            RefreshNow();
+        }
+
+        private void UnloadSingleChannel(int index)
+        {
+            if (!Ui.Confirm(this, "确认将当前位置的产品下料？", "下料确认")) return;
+            string error;
+            if (!_services.Engine.UnloadProduct(index, out error)) Ui.Error(this, error ?? "下料失败。");
+            RefreshNow();
+        }
+
+        private void ClearSingleFail(int index)
+        {
+            string error;
+            if (_services.Engine.ClearFailChannel(index, out error)) Ui.Info(this, "已清除该通道不良状态。");
+            else Ui.Info(this, error ?? "清除失败。");
+            RefreshNow();
+        }
+
+        private void ClearAllFail()
+        {
+            if (!Ui.Confirm(this, "确认清除所有通道的不良状态？（测试记录不会被删除）")) return;
+            string error;
+            var count = _services.Engine.ClearAllFail(out error);
+            if (count > 0) Ui.Info(this, "已清除 " + count + " 个不良通道。");
+            else Ui.Info(this, error ?? "当前没有不良通道。");
+            RefreshNow();
+        }
+
+        private void SetNoProduct(int index, ChannelSnapshot ch)
+        {
+            if (ch.State != ChannelState.Idle && !Ui.Confirm(this, "确认把位置 " + ch.Name + " 设置为「无产品」？当前状态与条码将被清除。")) return;
+            string error;
+            if (!_services.Engine.SetNoProduct(index, out error)) Ui.Error(this, error ?? "设置失败。");
+            RefreshNow();
+        }
+
+        private void SetDisabled(int index, ChannelSnapshot ch)
+        {
+            if (ch.State != ChannelState.Idle && !Ui.Confirm(this, "确认禁用位置 " + ch.Name + "？禁用后不能扫码上料与启动，需右键「位置启用」恢复。")) return;
+            string error;
+            if (!_services.Engine.SetDisabled(index, out error)) Ui.Error(this, error ?? "禁用失败。");
+            RefreshNow();
+        }
+
+        private void EnableChannel(int index)
+        {
+            string error;
+            if (!_services.Engine.EnableChannel(index, out error)) Ui.Info(this, error ?? "启用失败。");
+            RefreshNow();
+        }
+
+        private void ManualUploadMes(int index)
+        {
+            var operatorName = _user != null ? _user.UserName : "操作员";
+            string message;
+            var ok = _services.Engine.ManualMesUpload(index, operatorName, out message);
+            if (ok) Ui.Info(this, "MES 上传成功：" + (message ?? "MES已上传"));
+            else Ui.Error(this, "MES 上传失败：" + (message ?? "未知原因"));
+            RefreshNow();
+        }
+
+        // ---------------- 通道悬浮气泡 ----------------
+
+        private void ShowChannelBubble(int index, Point screenPoint)
+        {
+            if (_bubble == null || _bubble.IsDisposed) _bubble = new ChannelHoverBubble();
+            var detail = _services.Engine.GetChannelDetail(index);
+            if (detail == null || detail.Channel == null) return;
+            _bubbleIndex = index;
+            _bubble.UpdateData(detail.Channel, detail);
+            _bubble.ShowAt(screenPoint);
+        }
+
+        private void MoveChannelBubble()
+        {
+            if (_bubble != null && _bubble.Visible) _bubble.MoveTo(Control.MousePosition);
+        }
+
+        private void HideChannelBubble()
+        {
+            if (_bubble != null && !_bubble.IsDisposed && _bubble.Visible) _bubble.Hide();
+            _bubbleIndex = -1;
+        }
+
+        private void RefreshChannelBubble()
+        {
+            if (_bubble == null || _bubble.IsDisposed || !_bubble.Visible || _bubbleIndex < 0) return;
+            var detail = _services.Engine.GetChannelDetail(_bubbleIndex);
+            if (detail != null && detail.Channel != null) _bubble.UpdateData(detail.Channel, detail);
         }
 
         private void OpenScanDialog()
@@ -491,6 +722,11 @@ namespace XXT.UI.Pages
                 {
                     try { _scanDialog.Close(); _scanDialog.Dispose(); } catch { }
                     _scanDialog = null;
+                }
+                if (_bubble != null && !_bubble.IsDisposed)
+                {
+                    try { _bubble.Close(); _bubble.Dispose(); } catch { }
+                    _bubble = null;
                 }
             }
             base.Dispose(disposing);
