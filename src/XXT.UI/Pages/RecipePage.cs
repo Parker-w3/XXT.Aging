@@ -40,6 +40,7 @@ namespace XXT.UI.Pages
         public RecipePage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -117,7 +118,7 @@ namespace XXT.UI.Pages
             }
             _rows = new BindingList<RecipeRow>(rows);
             _grid.DataSource = _rows;
-            _lblCount.Text = "共 " + rows.Count + " 条配方";
+            _lblCount.Text = Localization.Tr("共 " + rows.Count + " 条配方");
             _grid.ClearSelection();
         }
 
@@ -187,7 +188,7 @@ namespace XXT.UI.Pages
         {
             using (var dialog = new OpenFileDialog())
             {
-                dialog.Filter = "程序文件 (*.xprog.json;*.json)|*.xprog.json;*.json";
+                dialog.Filter = Localization.T("程序文件 (*.xprog.json;*.json)|*.xprog.json;*.json", "Program files (*.xprog.json;*.json)|*.xprog.json;*.json");
                 dialog.InitialDirectory = AppPaths.ExportDir;
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 string error;
@@ -224,7 +225,7 @@ namespace XXT.UI.Pages
             if (recipe == null) return;
             using (var dialog = new SaveFileDialog())
             {
-                dialog.Filter = "程序文件 (*.xprog.json)|*.xprog.json";
+                dialog.Filter = Localization.T("程序文件 (*.xprog.json)|*.xprog.json", "Program files (*.xprog.json)|*.xprog.json");
                 var baseName = row.Name ?? "recipe";
                 foreach (var c in Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '_');
                 dialog.FileName = baseName + ".xprog.json";

@@ -121,7 +121,7 @@ namespace XXT.UI
                     using (var stBrush = new SolidBrush(accent))
                     using (var right = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
                     {
-                        g.DrawString(snap == null ? "空闲" : snap.StateText, stFont, stBrush, new RectangleF(rect.Right - 62, rect.Y + 5, 56, 14), right);
+                        g.DrawString(snap == null ? Localization.T("空闲", "Idle") : Localization.Tr(snap.StateText), stFont, stBrush, new RectangleF(rect.Right - 62, rect.Y + 5, 56, 14), right);
                     }
                 }
 
@@ -130,7 +130,7 @@ namespace XXT.UI
                 using (var snBrush = new SolidBrush(state == ChannelState.Idle ? Theme.LightText : Theme.Text))
                 using (var trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 {
-                    var snText = snap == null ? "—" : (string.IsNullOrEmpty(snap.Sn) ? (state == ChannelState.NoProduct ? "无产品" : (state == ChannelState.Disabled ? "已禁用" : (state == ChannelState.Paused ? "已暂停" : "空闲"))) : snap.Sn);
+                    var snText = snap == null ? "—" : (string.IsNullOrEmpty(snap.Sn) ? (state == ChannelState.NoProduct ? Localization.T("无产品", "No Product") : (state == ChannelState.Disabled ? Localization.T("已禁用", "Disabled") : (state == ChannelState.Paused ? Localization.T("已暂停", "Paused") : Localization.T("空闲", "Idle")))) : snap.Sn);
                     g.DrawString(snText, snFont, snBrush, new RectangleF(rect.X + 6, rect.Y + (compact ? 21 : 24), rect.Width - 12, 14), trim);
                 }
 
@@ -150,7 +150,7 @@ namespace XXT.UI
                     using (var tagFont = Theme.Font(7.4f, FontStyle.Bold))
                     using (var tagBrush = new SolidBrush(Theme.PrimaryDark))
                     {
-                        g.DrawString(compact ? "当前" : "当前待上料", tagFont, tagBrush, rect.X + 6, rect.Bottom - 18);
+                        g.DrawString(compact ? Localization.T("当前", "Current") : Localization.T("当前待上料", "Next Slot"), tagFont, tagBrush, rect.X + 6, rect.Bottom - 18);
                     }
                 }
             }

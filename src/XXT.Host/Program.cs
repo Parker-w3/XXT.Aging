@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Windows.Forms;
 using XXT.Application;
+using XXT.Domain;
 using XXT.Infrastructure;
 using XXT.UI.Forms;
 
@@ -30,7 +31,7 @@ namespace XXT.Host
             {
                 if (!createdNew)
                 {
-                    MessageBox.Show("XXT 老化测试系统已在运行中。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(Localization.Tr("XXT 老化测试系统已在运行中。"), Localization.Tr("提示"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return 0;
                 }
 
@@ -38,7 +39,7 @@ namespace XXT.Host
                 System.Windows.Forms.Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
                 {
                     Logger.Error("未处理的界面异常", e.Exception);
-                    MessageBox.Show("程序发生异常：" + e.Exception.Message, "XXT 老化测试系统", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(Localization.Tr("程序发生异常：") + e.Exception.Message, Localization.T("XXT 老化测试系统"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 };
                 AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
                 {
@@ -54,6 +55,7 @@ namespace XXT.Host
         {
             Logger.Info("XXT 老化测试系统启动。");
             var services = AppServices.Create();
+            try { Localization.Language = services.Settings.Get("Language", "zh"); } catch { }
             try
             {
                 while (true)
@@ -73,7 +75,7 @@ namespace XXT.Host
             catch (Exception ex)
             {
                 Logger.Error("程序运行异常", ex);
-                MessageBox.Show("程序运行异常：" + ex.Message, "XXT 老化测试系统", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(Localization.Tr("程序运行异常：") + ex.Message, Localization.T("XXT 老化测试系统"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {

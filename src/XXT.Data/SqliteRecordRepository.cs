@@ -57,8 +57,8 @@ namespace XXT.Data
         public long Add(TestRecord record)
         {
             using (var conn = _db.Open())
-            using (var cmd = new SQLiteCommand(@"INSERT INTO TestRecords(Sn,Model,RecipeName,Channel,StartTime,EndTime,Result,MaxTemp,MinTemp,AvgTemp,DurationMinutes,Operator,Remark,AvgVoltage,AvgCurrent,FailReason,ExtraJson)
-VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@MinTemp,@AvgTemp,@DurationMinutes,@Operator,@Remark,@AvgVoltage,@AvgCurrent,@FailReason,@ExtraJson); SELECT last_insert_rowid();", conn))
+            using (var cmd = new SQLiteCommand(@"INSERT INTO TestRecords(Sn,Model,RecipeName,Channel,StartTime,EndTime,Result,MaxTemp,MinTemp,AvgTemp,DurationMinutes,Operator,Remark,AvgVoltage,AvgCurrent,FailReason,ExtraJson,CsvPath)
+VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@MinTemp,@AvgTemp,@DurationMinutes,@Operator,@Remark,@AvgVoltage,@AvgCurrent,@FailReason,@ExtraJson,@CsvPath); SELECT last_insert_rowid();", conn))
             {
                 cmd.Parameters.AddWithValue("@Sn", record.Sn ?? string.Empty);
                 cmd.Parameters.AddWithValue("@Model", record.Model ?? string.Empty);
@@ -77,6 +77,7 @@ VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@Min
                 cmd.Parameters.AddWithValue("@AvgCurrent", record.AvgCurrent);
                 cmd.Parameters.AddWithValue("@FailReason", record.FailReason ?? string.Empty);
                 cmd.Parameters.AddWithValue("@ExtraJson", record.ExtraJson ?? string.Empty);
+                cmd.Parameters.AddWithValue("@CsvPath", record.CsvPath ?? string.Empty);
                 record.Id = (long)cmd.ExecuteScalar();
                 return record.Id;
             }
@@ -113,7 +114,8 @@ VALUES(@Sn,@Model,@RecipeName,@Channel,@StartTime,@EndTime,@Result,@MaxTemp,@Min
                 AvgVoltage = r.GetOrdinal("AvgVoltage") >= 0 && !r.IsDBNull(r.GetOrdinal("AvgVoltage")) ? r.GetDouble(r.GetOrdinal("AvgVoltage")) : 0,
                 AvgCurrent = r.GetOrdinal("AvgCurrent") >= 0 && !r.IsDBNull(r.GetOrdinal("AvgCurrent")) ? r.GetDouble(r.GetOrdinal("AvgCurrent")) : 0,
                 FailReason = r.GetOrdinal("FailReason") >= 0 && !r.IsDBNull(r.GetOrdinal("FailReason")) ? r.GetString(r.GetOrdinal("FailReason")) : string.Empty,
-                ExtraJson = r.GetOrdinal("ExtraJson") >= 0 && !r.IsDBNull(r.GetOrdinal("ExtraJson")) ? r.GetString(r.GetOrdinal("ExtraJson")) : string.Empty
+                ExtraJson = r.GetOrdinal("ExtraJson") >= 0 && !r.IsDBNull(r.GetOrdinal("ExtraJson")) ? r.GetString(r.GetOrdinal("ExtraJson")) : string.Empty,
+                CsvPath = r.GetOrdinal("CsvPath") >= 0 && !r.IsDBNull(r.GetOrdinal("CsvPath")) ? r.GetString(r.GetOrdinal("CsvPath")) : string.Empty
             };
         }
     }

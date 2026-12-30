@@ -31,6 +31,15 @@ namespace XXT.UI.Dialogs
         public ScanDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
+            if (Localization.IsEnglish)
+            {
+                // 英文列头较长，微调固定列宽避免出现省略号
+                colTimeText.Tag = -84; colTimeText.Width = 84;
+                colPosition.Tag = -78; colPosition.Width = 78;
+                colSn.Tag = -156; colSn.Width = 156;
+                colResultText.Tag = -72; colResultText.Width = 72;
+            }
             WireEvents();
         }
 
@@ -38,7 +47,7 @@ namespace XXT.UI.Dialogs
         {
             _services = services;
             _scan = services.Scan;
-            _operatorName = string.IsNullOrWhiteSpace(operatorName) ? "操作员" : operatorName;
+            _operatorName = string.IsNullOrWhiteSpace(operatorName) ? Localization.T("操作员", "Operator") : operatorName;
 
             _scan.Changed += OnScanChanged;
             _services.Engine.SnapshotUpdated += OnEngineSnapshot;
@@ -162,22 +171,22 @@ namespace XXT.UI.Dialogs
                 _txtPosition.SetInputEnabled(true);
                 _txtPosition.Text = string.Empty;
 
-                uILabel3.Text = waiting ? "② 扫描产品码" : "① 扫描位置码";
+                uILabel3.Text = waiting ? Localization.T("② 扫描产品码", "2. Scan product code") : Localization.T("① 扫描位置码", "1. Scan position code");
                 uILabel3.ForeColor = waiting ? Theme.Primary : Theme.Text;
-                _txtPosition.Placeholder = waiting ? "扫描产品条码" : "扫描位置码，如 A-01 或 A101";
+                _txtPosition.Placeholder = waiting ? Localization.T("扫描产品条码", "Scan product barcode") : Localization.T("扫描位置码，如 A-01 或 A101", "Scan position code, e.g. A-01 or A101");
                 _lblTargetHint.Visible = waiting;
                 uIButton1.Visible = waiting;
                 _lblTargetHint.Text = waiting
-                    ? "目标：" + _scan.TargetText + "（位置码 " + _scan.PendingCode + "）"
+                    ? Localization.T("目标：", "Target: ") + Localization.Tr(_scan.TargetText) + Localization.T("（位置码 ", " (position code ") + _scan.PendingCode + ")"
                     : string.Empty;
 
                 var tone = !_scan.LastSuccess ? 2 : (waiting ? 1 : 0);
-                var title = !_scan.LastSuccess ? "操作未完成" : (waiting ? (mode == ScanMode.Sequential ? "连续顺延上料中 · 等待产品码" : "位置已确认 · 等待产品码") : "等待扫描位置码");
-                _status.SetStatus(title, _scan.LastMessage, tone);
+                var title = !_scan.LastSuccess ? Localization.T("操作未完成", "Operation incomplete") : (waiting ? (mode == ScanMode.Sequential ? Localization.T("连续顺延上料中 · 等待产品码", "Sequential loading · waiting for product code") : Localization.T("位置已确认 · 等待产品码", "Position confirmed · waiting for product code")) : Localization.T("等待扫描位置码", "Waiting for position code"));
+                _status.SetStatus(title, Localization.Tr(_scan.LastMessage), tone);
 
                 var list = new List<ScanLogEntry>(_scan.Log);
                 _gridLog.DataSource = new BindingList<ScanLogEntry>(list);
-                uILabel6.Text = list.Count == 0 ? "扫码记录" : "扫码记录 · " + list.Count + " 条";
+                uILabel6.Text = list.Count == 0 ? Localization.T("扫码记录", "Scan History") : Localization.T("扫码记录 · ", "Scan History · ") + list.Count + Localization.T(" 条", " items");
 
                 RefreshMap();
 
@@ -212,7 +221,7 @@ namespace XXT.UI.Dialogs
             if (cab < 0 || cab >= cabinetCount) cab = 0;
             var highlight = _scan.PendingIndex >= 0 && _scan.PendingIndex / per == cab ? _scan.PendingIndex : -1;
             _slotMap.SetData(cab, rows, cols, snap.Channels, highlight);
-            _lblMapTitle.Text = "库位 " + SettingsService.CabinetLetter(cab);
+            _lblMapTitle.Text = Localization.T("库位 ", "Cabinet ") + SettingsService.CabinetLetter(cab);
         }
 
         private void RunOnUi(Action action)

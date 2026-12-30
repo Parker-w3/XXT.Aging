@@ -31,6 +31,7 @@ namespace XXT.UI.Dialogs
         public CanActionsDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -104,8 +105,8 @@ namespace XXT.UI.Dialogs
         private static string ToEnglishTiming(string text)
         {
             var t = (text ?? string.Empty).Trim();
-            if (t == "每个周期" || string.Equals(t, "Periodic", StringComparison.OrdinalIgnoreCase)) return "Periodic";
-            if (t == "离开步骤时" || string.Equals(t, "Exit", StringComparison.OrdinalIgnoreCase)) return "Exit";
+            if (t == "每个周期" || t == "Every Cycle" || string.Equals(t, "Periodic", StringComparison.OrdinalIgnoreCase)) return "Periodic";
+            if (t == "离开步骤时" || t == "On Step Exit" || string.Equals(t, "Exit", StringComparison.OrdinalIgnoreCase)) return "Exit";
             return "Enter";
         }
 

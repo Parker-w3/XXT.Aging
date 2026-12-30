@@ -1,5 +1,7 @@
-using System;
+﻿using System;
 using System.Text.RegularExpressions;
+
+using XXT.Domain;
 
 namespace XXT.Application
 {
@@ -147,6 +149,7 @@ namespace XXT.Application
             var letter = SettingsService.CabinetLetter(cab);
             var row = slot / cols;
             var col = slot % cols;
+            if (Localization.IsEnglish) return "Cabinet " + letter + " Row " + (row + 1) + " Col " + (col + 1) + " (" + letter + (slot + 1) + ")";
             return "库位 " + letter + " 第 " + (row + 1) + " 行第 " + (col + 1) + " 列（" + letter + (slot + 1) + "）";
         }
     }

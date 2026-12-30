@@ -11,8 +11,9 @@ namespace XXT.UI
         private string _summary = string.Empty;
         private bool _canStart;
         private const int HeaderHeight = 38;
-        private const int Pad = 8;
-        private const int Gap = 8;
+        private const int Pad = 6;
+        private const int Gap = 6;
+
 
         public CabinetPanel()
         {
@@ -119,9 +120,10 @@ namespace XXT.UI
             int areaW = Width - Pad * 2 - (cols - 1) * Gap;
             int areaH = Height - HeaderHeight - Pad * 2 - (rows - 1) * Gap;
             if (areaW <= 0 || areaH <= 0) return;
+            // 始终在可视区域内均分铺满，绝不出现滚动条；卡片内部按尺寸自适应字号与排版
             int cardW = areaW / cols;
             int cardH = areaH / rows;
-            if (cardW < 40 || cardH < 40) return;
+            if (cardW < 30 || cardH < 30) return;
             for (var i = 0; i < Cards.Length && i < rows * cols; i++)
             {
                 var card = Cards[i];

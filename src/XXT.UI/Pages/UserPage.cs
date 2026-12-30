@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -33,6 +33,7 @@ namespace XXT.UI.Pages
         public UserPage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -85,7 +86,7 @@ namespace XXT.UI.Pages
             }).ToList());
             _grid.DataSource = _rows;
             _grid.ClearSelection();
-            _lblCount.Text = "共 " + users.Count + " 个账号";
+            _lblCount.Text = Localization.Tr("共 " + users.Count + " 个账号");
         }
 
         private UserRow SelectedRow

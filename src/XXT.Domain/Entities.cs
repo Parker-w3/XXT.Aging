@@ -269,6 +269,8 @@ namespace XXT.Domain
         public string FailReason { get; set; }
         /// <summary>扩展数据（JSON：判定明细、点亮状态等）。</summary>
         public string ExtraJson { get; set; }
+        /// <summary>本次测试对应的产品数据 CSV 文件路径（双击产能统计记录可直接打开）。</summary>
+        public string CsvPath { get; set; }
     }
 
     /// <summary>CAN 总线从产品回读到的信号（通道详情展示用）。</summary>

@@ -25,6 +25,7 @@ namespace XXT.UI.Pages
         public DebugPage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -143,18 +144,18 @@ namespace XXT.UI.Pages
             var device = SelectedDevice;
             if (device == null)
             {
-                _lblMetrics.Text = "请先选择设备";
+                _lblMetrics.Text = Localization.T("请先选择设备", "Select a device first");
                 return;
             }
             var metrics = device.GetMetrics();
             var lines = new List<string>();
-            lines.Add("当前状态：" + DisplayNames.Of(device.State));
-            lines.Add("通讯地址：" + device.Address);
+            lines.Add(Localization.T("当前状态：", "Status: ") + DisplayNames.Of(device.State));
+            lines.Add(Localization.T("通讯地址：", "Address: ") + device.Address);
             foreach (var m in metrics.Take(8))
             {
                 lines.Add(m.Name + "：" + m.Display);
             }
-            if (metrics.Count == 0) lines.Add("暂无指标数据");
+            if (metrics.Count == 0) lines.Add(Localization.T("暂无指标数据", "No metrics"));
             _lblMetrics.Text = string.Join("\n", lines);
         }
 
@@ -183,7 +184,7 @@ namespace XXT.UI.Pages
             string message;
             var ok = device.Execute(command, args, out message);
             _lblResult.ForeColor = ok ? Theme.Success : Theme.Danger;
-            _lblResult.Text = (ok ? "执行成功：" : "执行失败：") + (string.IsNullOrEmpty(message) ? "无返回信息" : message);
+            _lblResult.Text = (ok ? Localization.T("执行成功：", "OK: ") : Localization.T("执行失败：", "Failed: ")) + (string.IsNullOrEmpty(message) ? Localization.T("无返回信息", "No response") : Localization.Tr(message));
             Logger.Info("[设备调试] " + device.Name + " 指令 " + text + " → " + (message ?? string.Empty));
             RefreshMetrics();
         }

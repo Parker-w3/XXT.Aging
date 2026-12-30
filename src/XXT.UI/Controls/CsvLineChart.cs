@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
+using XXT.Domain;
 
 namespace XXT.UI
 {
@@ -131,7 +132,7 @@ namespace XXT.UI
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString(_emptyMessage, font, brush, plot, sf);
+                    g.DrawString(Localization.Tr(_emptyMessage), font, brush, plot, sf);
                 }
                 return;
             }

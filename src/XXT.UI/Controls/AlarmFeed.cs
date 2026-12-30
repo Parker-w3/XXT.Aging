@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -50,7 +50,7 @@ namespace XXT.UI
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("暂无报警记录", font, brush, new RectangleF(0, 0, Width, Height), sf);
+                    g.DrawString(Localization.T("暂无报警记录", "No alarms"), font, brush, new RectangleF(0, 0, Width, Height), sf);
                 }
                 return;
             }
@@ -84,7 +84,7 @@ namespace XXT.UI
                         g.FillRectangle(strip, 2, y + 8, 3, rowHeight - 16);
                     }
 
-                    g.DrawString(item.Message ?? string.Empty, msgFont, msgBrush, new RectangleF(12, y + 5, Width - 20, 18), trim);
+                    g.DrawString(Localization.Tr(item.Message ?? string.Empty), msgFont, msgBrush, new RectangleF(12, y + 5, Width - 20, 18), trim);
                     var meta = DisplayNames.Of(item.Level) + " · " + item.Source;
                     g.DrawString(meta, metaFont, metaBrush, new RectangleF(12, y + 24, Width - 96, 16), trim);
                     g.DrawString(item.Time.ToString("HH:mm:ss"), timeFont, metaBrush, new RectangleF(Width - 82, y + 24, 72, 16), rightAlign);

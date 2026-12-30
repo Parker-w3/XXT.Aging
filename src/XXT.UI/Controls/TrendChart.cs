@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
+using XXT.Domain;
 using XXT.Application;
 
 namespace XXT.UI
@@ -51,7 +52,7 @@ namespace XXT.UI
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("等待温度采集...", font, brush, new RectangleF(0, 0, Width, Height), sf);
+                    g.DrawString(Localization.T("等待温度采集...", "Waiting for temperature..."), font, brush, new RectangleF(0, 0, Width, Height), sf);
                 }
                 return;
             }
@@ -105,12 +106,12 @@ namespace XXT.UI
             using (var xFont = Theme.Font(8f))
             using (var xBrush = new SolidBrush(Theme.Muted))
             {
-                g.DrawString("60 秒前", xFont, xBrush, plot.Left, plot.Bottom + 5);
-                var midText = "30 秒前";
+                g.DrawString(Localization.T("60 秒前", "60s ago"), xFont, xBrush, plot.Left, plot.Bottom + 5);
+                var midText = Localization.T("30 秒前", "30s ago");
                 var midWidth = g.MeasureString(midText, xFont).Width;
                 g.DrawString(midText, xFont, xBrush, plot.Left + (plot.Width - midWidth) / 2f, plot.Bottom + 5);
-                var nowWidth = g.MeasureString("现在", xFont).Width;
-                g.DrawString("现在", xFont, xBrush, plot.Right - nowWidth, plot.Bottom + 5);
+                var nowText = Localization.T("现在", "Now"); var nowWidth = g.MeasureString(nowText, xFont).Width;
+                g.DrawString(nowText, xFont, xBrush, plot.Right - nowWidth, plot.Bottom + 5);
             }
 
             var n = _points.Count;
