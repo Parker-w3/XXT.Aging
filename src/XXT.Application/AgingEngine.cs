@@ -38,7 +38,9 @@ namespace XXT.Application
         private readonly Random _rnd = new Random();
         private readonly List<TrendPoint> _trend = new List<TrendPoint>();
         private readonly List<string> _logs = new List<string>();
+        private readonly List<RunLogItem> _runLogs = new List<RunLogItem>();
         private readonly object _logsLock = new object();
+        private long[] _cabinetRecipeIds = new long[0];
 
         private ChannelRuntime[] _channels;
         private Timer _timer;
@@ -73,6 +75,7 @@ namespace XXT.Application
 
             Logger.LogWritten += OnLogWritten;
             RefreshRecipeCache();
+            EnsureCabinetRecipeAssignments();
             RefreshCounts();
         }
 
@@ -145,6 +148,8 @@ namespace XXT.Application
                 };
             }
             _channels = channels;
+            _cabinetRecipeIds = new long[cabinets];
+            EnsureCabinetRecipeAssignments();
         }
 
         public void Start()
@@ -1730,8 +1735,13 @@ namespace XXT.Application
                         : (c.State == ChannelState.Paused ? "通道已暂停，请先继续或停止测试" : "通道当前非空闲状态"));
                     return false;
                 }
-                var recipe = _recipeRepo.GetById(recipeId);
-                if (recipe == null) { LastStartError = "配方不存在"; return false; }
+                if (recipeId <= 0)
+                {
+                    EnsureCabinetRecipeAssignments();
+                    recipeId = GetCabinetRecipeIdLocked(c.CabinetIndex);
+                }
+                var recipe = recipeId > 0 ? _recipeRepo.GetById(recipeId) : null;
+                if (recipe == null) { LastStartError = "配方不存在或库位未选择配方"; return false; }
                 var cleanSn = string.IsNullOrWhiteSpace(sn) ? string.Empty : sn.Trim();
                 var fromScan = c.State == ChannelState.Ready;
                 if (fromScan)
@@ -1779,9 +1789,14 @@ namespace XXT.Application
             }
             lock (_tickLock)
             {
-                if (_recipeRepo.GetById(recipeId) == null)
+                if (recipeId <= 0)
                 {
-                    error = "配方不存在";
+                    EnsureCabinetRecipeAssignments();
+                    recipeId = GetCabinetRecipeIdLocked(cabinetIndex);
+                }
+                if (recipeId <= 0 || _recipeRepo.GetById(recipeId) == null)
+                {
+                    error = "配方不存在或库位未选择配方";
                     return false;
                 }
                 var letter = SettingsService.CabinetLetter(cabinetIndex);
@@ -2054,6 +2069,7 @@ namespace XXT.Application
             if (clean.Length == 0) { error = "产品条码为空"; return false; }
             lock (_tickLock)
             {
+                RefreshRecipeCache();
                 var c = _channels[index];
                 if (c.State == ChannelState.Ready)
                 {
@@ -2077,6 +2093,30 @@ namespace XXT.Application
                     {
                         error = "产品码 " + clean + " 已在 " + other.Cabinet + " " + other.Name + "（" + DisplayNames.Of(other.State) + "），不能重复上料";
                         return false;
+                    }
+                }
+                // 条码规则：产品条码包含某配方规则 → 所在库位自动切换到该配方；并按配方条码长度校验
+                var matchedRecipe = FindRecipeByBarcodeLocked(clean);
+                var activeRecipe = matchedRecipe ?? GetCabinetRecipeLocked(c.CabinetIndex);
+                if (activeRecipe != null)
+                {
+                    if (activeRecipe.BarcodeLength > 0 && clean.Length != activeRecipe.BarcodeLength)
+                    {
+                        error = "条码长度不符：配方「" + activeRecipe.Name + "」要求 " + activeRecipe.BarcodeLength + " 位，实际 " + clean.Length + " 位";
+                        Logger.Warn("位置 " + c.Name + " 扫码上料被条码长度校验拦截: " + error);
+                        return false;
+                    }
+                    if (matchedRecipe != null && GetCabinetRecipeIdLocked(c.CabinetIndex) != matchedRecipe.Id)
+                    {
+                        if (_cabinetRecipeIds == null || _cabinetRecipeIds.Length != _cabinetCount) _cabinetRecipeIds = new long[_cabinetCount];
+                        _cabinetRecipeIds[c.CabinetIndex] = matchedRecipe.Id;
+                        foreach (var ch in _channels)
+                        {
+                            if (ch.CabinetIndex != c.CabinetIndex) continue;
+                            ch.AssignedRecipeId = matchedRecipe.Id;
+                            ch.AssignedRecipeName = matchedRecipe.Name ?? string.Empty;
+                        }
+                        Logger.Info("库位 " + SettingsService.CabinetLetter(c.CabinetIndex) + " 条码 " + clean + " 包含配方规则「" + matchedRecipe.BarcodeRule + "」，已自动切换到配方：" + matchedRecipe.Name);
                     }
                 }
                 // 扫码上料时与 MES 交互：判断条码是否有效/属于本站、前工序与人员资质（按配置），不通过则拦截上料
@@ -2273,6 +2313,119 @@ namespace XXT.Application
             {
                 Logger.Warn("读取配方缓存失败: " + ex.Message);
             }
+            EnsureCabinetRecipeAssignments();
+        }
+
+        // ---------------- 库位配方选择与条码规则 ----------------
+
+        /// <summary>确保每个库位都有有效配方（默认第一个启用配方），并把所选配方同步到库位内所有通道的「已分配配方」。</summary>
+        private void EnsureCabinetRecipeAssignments()
+        {
+            if (_cabinetCount <= 0) return;
+            if (_cabinetRecipeIds == null || _cabinetRecipeIds.Length != _cabinetCount) _cabinetRecipeIds = new long[_cabinetCount];
+            if (_recipeCache == null) _recipeCache = new List<Recipe>();
+            for (var cab = 0; cab < _cabinetCount; cab++)
+            {
+                var id = _cabinetRecipeIds[cab];
+                Recipe recipe = id > 0 ? _recipeCache.FirstOrDefault(r => r.Id == id) : null;
+                if (recipe == null)
+                {
+                    recipe = _recipeCache.FirstOrDefault();
+                    _cabinetRecipeIds[cab] = recipe == null ? 0 : recipe.Id;
+                }
+                if (_channels == null) continue;
+                foreach (var c in _channels)
+                {
+                    if (c.CabinetIndex != cab) continue;
+                    c.AssignedRecipeId = recipe == null ? 0 : recipe.Id;
+                    c.AssignedRecipeName = recipe == null ? string.Empty : (recipe.Name ?? string.Empty);
+                }
+            }
+        }
+
+        private long GetCabinetRecipeIdLocked(int cabinetIndex)
+        {
+            if (cabinetIndex < 0 || cabinetIndex >= _cabinetCount || _cabinetRecipeIds == null) return 0;
+            return _cabinetRecipeIds[cabinetIndex];
+        }
+
+        private Recipe GetCabinetRecipeLocked(int cabinetIndex)
+        {
+            var id = GetCabinetRecipeIdLocked(cabinetIndex);
+            return id > 0 && _recipeCache != null ? _recipeCache.FirstOrDefault(r => r.Id == id) : null;
+        }
+
+        /// <summary>当前库位选择的配方 Id（0 表示暂无启用配方）。</summary>
+        public long GetCabinetRecipeId(int cabinetIndex)
+        {
+            lock (_tickLock)
+            {
+                EnsureCabinetRecipeAssignments();
+                return GetCabinetRecipeIdLocked(cabinetIndex);
+            }
+        }
+
+        /// <summary>当前库位选择的配方名称。</summary>
+        public string GetCabinetRecipeName(int cabinetIndex)
+        {
+            lock (_tickLock)
+            {
+                EnsureCabinetRecipeAssignments();
+                var r = GetCabinetRecipeLocked(cabinetIndex);
+                return r == null ? string.Empty : (r.Name ?? string.Empty);
+            }
+        }
+
+        /// <summary>为库位选择配方，并把该配方同步到库位内所有通道（运行/暂停中的通道保持当前配方，下次启动生效）。</summary>
+        public bool SetCabinetRecipe(int cabinetIndex, long recipeId, out string error)
+        {
+            error = null;
+            if (cabinetIndex < 0 || cabinetIndex >= CabinetCount) { error = "库位不存在"; return false; }
+            lock (_tickLock)
+            {
+                RefreshRecipeCache();
+                var recipe = _recipeCache.FirstOrDefault(r => r.Id == recipeId);
+                if (recipe == null) { error = "配方不存在或未启用"; return false; }
+                if (_cabinetRecipeIds == null || _cabinetRecipeIds.Length != _cabinetCount) _cabinetRecipeIds = new long[_cabinetCount];
+                _cabinetRecipeIds[cabinetIndex] = recipe.Id;
+                var synced = 0;
+                if (_channels != null)
+                {
+                    foreach (var c in _channels)
+                    {
+                        if (c.CabinetIndex != cabinetIndex) continue;
+                        c.AssignedRecipeId = recipe.Id;
+                        c.AssignedRecipeName = recipe.Name ?? string.Empty;
+                        synced++;
+                    }
+                }
+                Logger.Info("库位 " + SettingsService.CabinetLetter(cabinetIndex) + " 选择配方：" + recipe.Name + "，已同步到 " + synced + " 个通道。");
+                return true;
+            }
+        }
+
+        /// <summary>按条码规则匹配启用配方：条码包含配方 BarcodeRule（忽略大小写），规则更长者优先。</summary>
+        private Recipe FindRecipeByBarcodeLocked(string sn)
+        {
+            if (string.IsNullOrEmpty(sn) || _recipeCache == null) return null;
+            Recipe best = null;
+            var bestLen = -1;
+            var bestExact = false;
+            foreach (var r in _recipeCache)
+            {
+                if (r == null || !r.Enabled) continue;
+                var rule = (r.BarcodeRule ?? string.Empty).Trim();
+                if (rule.Length == 0) continue;
+                if (sn.IndexOf(rule, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var exact = r.BarcodeLength <= 0 || sn.Length == r.BarcodeLength;
+                if (rule.Length > bestLen || (rule.Length == bestLen && exact && !bestExact))
+                {
+                    best = r;
+                    bestLen = rule.Length;
+                    bestExact = exact;
+                }
+            }
+            return best;
         }
 
         private void RefreshCounts()
@@ -2336,7 +2489,7 @@ namespace XXT.Application
                 StateText = c.State == ChannelState.Running && c.PowerStarting ? "正在启动" : DisplayNames.Of(c.State),
                 PowerStarting = c.PowerStarting,
                 Sn = c.Sn ?? string.Empty,
-                RecipeName = c.RecipeName ?? string.Empty,
+                RecipeName = !string.IsNullOrEmpty(c.RecipeName) ? c.RecipeName : (c.AssignedRecipeName ?? string.Empty),
                 Model = c.Model ?? string.Empty,
                 TargetTemp = (c.State == ChannelState.Idle || c.State == ChannelState.Ready || c.State == ChannelState.NoProduct || c.State == ChannelState.Disabled) ? 0 : c.TargetTemp,
                 CurrentTemp = Math.Round(c.CurrentTemp, 1),
@@ -2719,6 +2872,7 @@ namespace XXT.Application
             lock (_logsLock)
             {
                 snapshot.RecentLogs = _logs.Skip(Math.Max(0, _logs.Count - 8)).ToList();
+                snapshot.RecentRunLogs = _runLogs.Skip(Math.Max(0, _runLogs.Count - 30)).Reverse().ToList();
             }
             return snapshot;
         }
@@ -2732,11 +2886,66 @@ namespace XXT.Application
 
         private void OnLogWritten(string line)
         {
+            var item = ParseRunLog(line);
             lock (_logsLock)
             {
                 _logs.Add(line);
                 if (_logs.Count > 80) _logs.RemoveAt(0);
+                _runLogs.Add(item);
+                if (_runLogs.Count > 80) _runLogs.RemoveAt(0);
             }
+        }
+
+        /// <summary>把 Logger 文本行解析为带类别的运行日志（报警红 / 警告橙 / 成功绿 / 信息蓝灰）。</summary>
+        private static RunLogItem ParseRunLog(string line)
+        {
+            var text = line ?? string.Empty;
+            var time = DateTime.Now.ToString("HH:mm:ss");
+            var tag = "INF";
+            if (text.StartsWith("["))
+            {
+                var i = text.IndexOf(']');
+                if (i > 1)
+                {
+                    time = text.Substring(1, i - 1);
+                    var rest = text.Substring(i + 1).TrimStart();
+                    if (rest.StartsWith("["))
+                    {
+                        var j = rest.IndexOf(']');
+                        if (j > 0)
+                        {
+                            tag = rest.Substring(1, j - 1);
+                            text = rest.Substring(j + 1).TrimStart();
+                        }
+                    }
+                }
+            }
+            string kind;
+            if (tag == "ERR" || ContainsAny(text, "报警", "不良", "故障", "失败", "超温", "拦截", "异常", "错误", "急停", "缺相", "保护"))
+                kind = "ALARM";
+            else if (tag == "WRN" || ContainsAny(text, "警告", "未配置", "重试", "不符"))
+                kind = "WARN";
+            else if (ContainsAny(text, "良品", "完成", "成功", "已上料", "已启动", "已继续", "已暂停", "已停止", "已清除", "已启用", "已禁用", "已切换", "选择配方", "已导出", "已导入", "保存配方", "登录成功", "上电到位", "开始上电"))
+                kind = "OK";
+            else
+                kind = "INFO";
+            return new RunLogItem
+            {
+                TimeText = time,
+                Kind = kind,
+                Tag = kind == "ALARM" ? "报警" : (kind == "WARN" ? "警告" : (kind == "OK" ? "成功" : "信息")),
+                Message = text
+            };
+        }
+
+        private static bool ContainsAny(string text, params string[] keywords)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (var k in keywords)
+            {
+                if (text.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
         }
 
         public void Dispose()
@@ -2791,6 +3000,9 @@ namespace XXT.Application
             public string Sn = string.Empty;
             public Recipe Recipe;
             public string RecipeName = string.Empty;
+            /// <summary>库位当前选择并同步到通道的配方（Idle/Ready 时卡片显示用；运行中仍用 RecipeName）。</summary>
+            public long AssignedRecipeId;
+            public string AssignedRecipeName = string.Empty;
             public string Model = string.Empty;
             public string WorkOrder = string.Empty;
             /// <summary>扫码上料阶段是否已通过 MES 校验（启动时可沿用结果）。</summary>
