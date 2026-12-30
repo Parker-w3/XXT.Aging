@@ -31,6 +31,10 @@ namespace XXT.Domain
         public string Model { get; set; }
         public string Version { get; set; }
         public string Description { get; set; }
+        /// <summary>条码规则：产品条码包含该字符串时，所在库位自动切换到本配方（空=不参与匹配）。</summary>
+        public string BarcodeRule { get; set; }
+        /// <summary>条码长度：0=不限制；大于 0 时要求产品条码长度必须一致。</summary>
+        public int BarcodeLength { get; set; }
         public double TargetTemp { get; set; }
         public double Tolerance { get; set; }
         /// <summary>判定限值（0 表示不启用该项判定）。任意一项越限即判不良。</summary>

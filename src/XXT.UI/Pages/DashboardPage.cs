@@ -24,7 +24,8 @@ namespace XXT.UI.Pages
         private int[] _readyByCabinet = new int[0];
         private int[] _runningByCabinet = new int[0];
         private int[] _pausedByCabinet = new int[0];
-        private ScanDialog _scanDialog;
+        private readonly List<Recipe> _comboRecipes = new List<Recipe>();
+        private bool _updatingRecipeCombo;
         private EngineSnapshot _lastSnapshot;
         private string _layoutKey = string.Empty;
         private int _pageIndex;
@@ -59,10 +60,25 @@ namespace XXT.UI.Pages
             };
             _btnPrev.Click += delegate { ShowCabinetPage(_pageIndex - 1); };
             _btnNext.Click += delegate { ShowCabinetPage(_pageIndex + 1); };
-            _btnScan.Click += delegate { HideChannelBubble(); OpenScanDialog(); };
             _btnStartCabinet.Click += delegate { HideChannelBubble(); StartCabinetAt(_pageIndex); };
             _btnPauseCabinet.Click += delegate { HideChannelBubble(); TogglePauseCabinetAt(_pageIndex); };
             _btnStopCabinet.Click += delegate { HideChannelBubble(); StopCabinetAt(_pageIndex); };
+            _cmbCabinetRecipe.SelectedIndexChanged += OnRecipeComboChanged;
+            _scanBox.Box.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                SubmitScan();
+            };
+            _scanBox.Box.MouseDown += delegate { HideChannelBubble(); };
+            EventHandler focusScan = delegate { FocusScan(); };
+            _scanCard.Click += focusScan;
+            uILabel1.Click += focusScan;
+            _lblScanHint.Click += focusScan;
+            _lblScanStatus.Click += focusScan;
+            _lblScanTarget.Click += focusScan;
+            _lblScanLast.Click += focusScan;
         }
 
         public int CabinetPageCount { get { return _pageCount; } }
@@ -172,6 +188,12 @@ namespace XXT.UI.Pages
             for (var i = 0; i < _cabinetPanels.Count; i++) _cabinetPanels[i].Visible = i == page;
             _btnPrev.Enabled = page > 0;
             _btnNext.Enabled = page < _pageCount - 1;
+            if (_services != null)
+            {
+                _services.Scan.SetActiveCabinet(page);
+                SyncRecipeComboSelection();
+                RefreshScanCard();
+            }
             UpdateCabinetButtons();
             LayoutCabinets();
         }
@@ -208,11 +230,16 @@ namespace XXT.UI.Pages
             LayoutChannelsHeader(leftWidth);
             LayoutCabinets();
 
-            var chartHeight = 260;
-            _chartCard.SetBounds(0, 0, rightWidth, chartHeight);
-            _chart.SetBounds(8, 42, _chartCard.Width - 16, chartHeight - 52);
-            _alarmCard.SetBounds(0, chartHeight + gap, rightWidth, Math.Max(130, _mainPanel.Height - chartHeight - gap));
-            _alarmFeed.SetBounds(6, 46, _alarmCard.Width - 12, Math.Max(30, _alarmCard.Height - 58));
+            var scanHeight = 260;
+            _scanCard.SetBounds(0, 0, rightWidth, scanHeight);
+            uILabel1.SetBounds(16, 10, 200, 22);
+            _lblScanHint.SetBounds(16, 33, rightWidth - 28, 18);
+            _scanBox.SetBounds(12, 56, rightWidth - 24, 44);
+            _lblScanStatus.SetBounds(14, 106, rightWidth - 28, 62);
+            _lblScanTarget.SetBounds(14, 170, rightWidth - 28, 22);
+            _lblScanLast.SetBounds(14, 194, rightWidth - 28, 52);
+            _alarmCard.SetBounds(0, scanHeight + gap, rightWidth, Math.Max(130, _mainPanel.Height - scanHeight - gap));
+            _logFeed.SetBounds(6, 46, _alarmCard.Width - 12, Math.Max(30, _alarmCard.Height - 58));
         }
 
         private void LayoutChannelsHeader(int leftWidth)
@@ -227,20 +254,27 @@ namespace XXT.UI.Pages
             }
             _btnNext.SetBounds(x + 2, 9, 28, 28);
             x += 34;
-            // 右侧动作按钮组：启动本库位 / 暂停(继续)本库位 / 停止本库位 / 扫码上料，统一放大并排
+
+            // 右侧：配方选择 + 暂停 / 停止 / 启动（启动在最右边）
             const int gap = 8;
-            var available = Math.Max(200, leftWidth - 10 - (x + 8));
-            var actionW = Math.Min(142, Math.Max(92, (available - gap * 3) / 4));
             const int actionH = 36;
             const int actionY = 5;
-            var scanX = leftWidth - 10 - actionW;
-            _btnScan.SetBounds(scanX, actionY, actionW, actionH);
-            var stopX = scanX - gap - actionW;
+            var avail = Math.Max(200, leftWidth - 10 - (x + 8));
+            const int recipeMin = 190;
+            var actionW = Math.Min(132, Math.Max(84, (avail - recipeMin - gap * 2) / 3));
+            var startX = leftWidth - 10 - actionW;
+            _btnStartCabinet.SetBounds(startX, actionY, actionW, actionH);
+            var stopX = startX - gap - actionW;
             _btnStopCabinet.SetBounds(stopX, actionY, actionW, actionH);
             var pauseX = stopX - gap - actionW;
             _btnPauseCabinet.SetBounds(pauseX, actionY, actionW, actionH);
-            var startX = pauseX - gap - actionW;
-            _btnStartCabinet.SetBounds(startX, actionY, actionW, actionH);
+
+            var recipeLeft = x + 8;
+            var recipeRight = pauseX - 12;
+            _lblRecipe.SetBounds(recipeLeft, 13, 38, 20);
+            var comboX = recipeLeft + 40;
+            var comboW = Math.Max(90, Math.Min(360, recipeRight - comboX));
+            _cmbCabinetRecipe.SetBounds(comboX, 7, comboW, 32);
         }
 
         /// <summary>按当前库位运行状态刷新「启动 / 暂停(继续) / 停止」按钮：启动后启动变灰、暂停与停止变亮。</summary>
@@ -256,7 +290,9 @@ namespace XXT.UI.Pages
             _btnStopCabinet.Enabled = active > 0;
 
             var resumeMode = active > 0 && running == 0;
-            _btnPauseCabinet.Text = resumeMode ? "继续本库位" : "暂停本库位";
+            _btnPauseCabinet.Text = resumeMode ? "继续" : "暂停";
+            _btnStartCabinet.Text = "启动";
+            _btnStopCabinet.Text = "停止";
             if (resumeMode)
             {
                 _btnPauseCabinet.FillColor = System.Drawing.Color.FromArgb(21, 101, 192);
@@ -295,37 +331,140 @@ namespace XXT.UI.Pages
             if (!_subscribed)
             {
                 _services.Engine.SnapshotUpdated += OnEngineSnapshot;
-                _services.Alarms.AlarmRaised += OnAlarmRaised;
+                _services.Scan.Changed += OnScanChanged;
                 _subscribed = true;
             }
             RebuildChannelsLayout();
+            RefreshRecipeCombo();
             if (_lastSnapshot != null) ApplySnapshot(_lastSnapshot);
             else
             {
                 _cards[0].Value = "0 / " + _services.Settings.ChannelCount;
                 UpdateCabinetButtons();
+                try { _logFeed.SetItems(_services.Engine.CurrentSnapshot().RecentRunLogs); } catch { }
             }
             LayoutPage();
-            LoadAlarms();
+            RefreshScanCard();
+            FocusScan();
         }
 
-        private void LoadAlarms()
+        private void OnScanChanged(object sender, EventArgs e)
         {
+            RunOnUi(delegate
+            {
+                if (IsDisposed) return;
+                RefreshScanCard();
+                var cab = _services.Scan.ActiveCabinet;
+                if (cab >= 0 && cab < _pageCount && cab != _pageIndex) ShowCabinetPage(cab);
+            });
+        }
+
+        private void RunOnUi(Action action)
+        {
+            if (IsDisposed) return;
             try
             {
-                _alarmFeed.SetItems(_services.Alarms.Query(null, null, 6));
+                if (InvokeRequired) BeginInvoke(action);
+                else action();
             }
             catch { }
         }
 
-        private void OnAlarmRaised(AlarmRecord record)
+        private void FocusScan()
         {
-            if (!IsHandleCreated || IsDisposed) return;
+            if (IsDisposed || !Visible || _scanBox == null) return;
             try
             {
-                BeginInvoke(new Action(() => { if (!IsDisposed) _alarmFeed.Prepend(record); }));
+                _scanBox.Box.Focus();
+                _scanBox.Box.SelectAll();
             }
             catch { }
+        }
+
+        private void SubmitScan()
+        {
+            var value = _scanBox.Value;
+            if (value.Length == 0) { FocusScan(); return; }
+            var operatorName = _user != null ? _user.UserName : "操作员";
+            string message;
+            _services.Scan.ScanAuto(value, operatorName, _pageIndex, out message);
+            _scanBox.Text = string.Empty;
+            RefreshScanCard();
+            RefreshNow();
+            FocusScan();
+        }
+
+        private void RefreshScanCard()
+        {
+            if (_services == null || _lblScanStatus == null || IsDisposed) return;
+            var scan = _services.Scan;
+            var waiting = scan.WaitingForProduct;
+            var ok = scan.LastSuccess;
+            _lblScanStatus.Text = string.IsNullOrEmpty(scan.LastMessage) ? "等待扫码…" : scan.LastMessage;
+            _lblScanStatus.ForeColor = !ok ? Theme.Danger : (waiting ? Theme.Primary : (scan.LastMessage ?? string.Empty).Contains("成功") ? Theme.Success : Theme.Primary);
+            var recipeName = _services.Engine.GetCabinetRecipeName(_pageIndex);
+            var letter = SettingsService.CabinetLetter(_pageIndex);
+            var target = waiting
+                ? "目标：" + scan.DescribeSlot(scan.PendingIndex) + "（" + (scan.PendingCode ?? string.Empty) + "）"
+                : "当前配方：" + (string.IsNullOrEmpty(recipeName) ? "—" : recipeName);
+            _lblScanTarget.Text = "库位 " + letter + " · " + target;
+            var logs = scan.Log;
+            if (logs == null || logs.Count == 0) _lblScanLast.Text = "最近扫码：暂无";
+            else
+            {
+                var lines = new List<string>();
+                for (var i = 0; i < logs.Count && i < 2; i++)
+                {
+                    var l = logs[i];
+                    lines.Add(l.TimeText + "  " + l.Message);
+                }
+                _lblScanLast.Text = "最近扫码：\n" + string.Join("\n", lines.ToArray());
+            }
+        }
+
+        private void RefreshRecipeCombo()
+        {
+            if (_services == null || _cmbCabinetRecipe == null) return;
+            _updatingRecipeCombo = true;
+            try
+            {
+                _comboRecipes.Clear();
+                _comboRecipes.AddRange(_services.Recipes.GetEnabled());
+                _cmbCabinetRecipe.Items.Clear();
+                foreach (var r in _comboRecipes) _cmbCabinetRecipe.Items.Add(r.Name);
+                _updatingRecipeCombo = false;
+                SyncRecipeComboSelection();
+            }
+            finally { _updatingRecipeCombo = false; }
+        }
+
+        private void SyncRecipeComboSelection()
+        {
+            if (_services == null || _cmbCabinetRecipe == null || _comboRecipes.Count == 0) return;
+            var id = _services.Engine.GetCabinetRecipeId(_pageIndex);
+            var idx = _comboRecipes.FindIndex(r => r.Id == id);
+            if (idx < 0) idx = 0;
+            if (_cmbCabinetRecipe.SelectedIndex == idx) return;
+            _updatingRecipeCombo = true;
+            try { _cmbCabinetRecipe.SelectedIndex = idx; }
+            finally { _updatingRecipeCombo = false; }
+        }
+
+        private void OnRecipeComboChanged(object sender, EventArgs e)
+        {
+            if (_updatingRecipeCombo || _services == null) return;
+            var idx = _cmbCabinetRecipe.SelectedIndex;
+            if (idx < 0 || idx >= _comboRecipes.Count) return;
+            string error;
+            if (!_services.Engine.SetCabinetRecipe(_pageIndex, _comboRecipes[idx].Id, out error))
+            {
+                Ui.Error(this, error ?? "选择配方失败。");
+                SyncRecipeComboSelection();
+                return;
+            }
+            RefreshNow();
+            RefreshScanCard();
+            FocusScan();
         }
 
         private void OnEngineSnapshot(object sender, EngineSnapshot snapshot)
@@ -410,24 +549,24 @@ namespace XXT.UI.Pages
                 _cabinetPanels[p].CanStart = ready > 0 && running + paused == 0;
             }
             UpdateCabinetButtons();
+            SyncRecipeComboSelection();
             RefreshChannelBubble();
-
-            _chart.SetData(snapshot.Trend);
+            _logFeed.SetItems(snapshot.RecentRunLogs);
         }
 
         /// <summary>启动当前库位所有已扫码上料（有条码）的通道。</summary>
         private void StartCabinetAt(int cabinetIndex)
         {
-            var recipes = _services.Recipes.GetEnabled();
-            if (recipes.Count == 0)
+            var recipeId = _services.Engine.GetCabinetRecipeId(cabinetIndex);
+            if (recipeId <= 0)
             {
-                Ui.Info(this, "暂无启用的配方，请先在「配方管理」中启用配方。");
+                Ui.Info(this, "当前库位未选择配方，请先选择启用配方。");
                 return;
             }
             var operatorName = _user != null ? _user.UserName : "操作员";
             int started;
             string error;
-            var ok = _services.Engine.StartCabinet(cabinetIndex, recipes[0].Id, operatorName, out started, out error);
+            var ok = _services.Engine.StartCabinet(cabinetIndex, recipeId, operatorName, out started, out error);
             if (cabinetIndex >= 0 && cabinetIndex < _pageCount) ShowCabinetPage(cabinetIndex);
             if (!ok)
             {
@@ -538,10 +677,10 @@ namespace XXT.UI.Pages
             menu.Items.Add(clearAll);
             menu.Items.Add(new ToolStripSeparator());
             var noProduct = new ToolStripMenuItem("设置当前位置无产品", null, delegate { SetNoProduct(index, ch); });
-            noProduct.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.NoProduct;
+            noProduct.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.Paused && ch.State != ChannelState.NoProduct;
             menu.Items.Add(noProduct);
             var disable = new ToolStripMenuItem("位置禁用", null, delegate { SetDisabled(index, ch); });
-            disable.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.Disabled;
+            disable.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.Paused && ch.State != ChannelState.Disabled;
             menu.Items.Add(disable);
             var enable = new ToolStripMenuItem("位置启用", null, delegate { EnableChannel(index); });
             enable.Enabled = ch.State == ChannelState.NoProduct || ch.State == ChannelState.Disabled;
@@ -558,14 +697,8 @@ namespace XXT.UI.Pages
 
         private void StartSingleChannel(int index)
         {
-            var recipes = _services.Recipes.GetEnabled();
-            if (recipes.Count == 0)
-            {
-                Ui.Info(this, "暂无启用的配方，请先在「配方管理」中启用配方。");
-                return;
-            }
             var operatorName = _user != null ? _user.UserName : "操作员";
-            if (!_services.Engine.StartChannel(index, null, recipes[0].Id, operatorName))
+            if (!_services.Engine.StartChannel(index, null, 0, operatorName))
             {
                 Ui.Info(this, "通道启动失败：" + (_services.Engine.LastStartError ?? "请稍后重试。"));
             }
@@ -688,26 +821,6 @@ namespace XXT.UI.Pages
             if (detail != null && detail.Channel != null) _bubble.UpdateData(detail.Channel, detail);
         }
 
-        private void OpenScanDialog()
-        {
-            if (_scanDialog != null && !_scanDialog.IsDisposed)
-            {
-                _scanDialog.Activate();
-                _scanDialog.BringToFront();
-                return;
-            }
-            var operatorName = _user != null ? _user.UserName : "操作员";
-            _scanDialog = new ScanDialog(_services, operatorName);
-            _scanDialog.ActiveCabinetChanged += delegate
-            {
-                if (_scanDialog != null && !_scanDialog.IsDisposed) ShowCabinetPage(_scanDialog.ActiveCabinet);
-            };
-            _scanDialog.FormClosed += delegate { _scanDialog = null; };
-            var owner = FindForm();
-            if (owner != null) _scanDialog.Show(owner);
-            else _scanDialog.Show();
-        }
-
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -715,13 +828,8 @@ namespace XXT.UI.Pages
                 if (_subscribed)
                 {
                     _services.Engine.SnapshotUpdated -= OnEngineSnapshot;
-                    _services.Alarms.AlarmRaised -= OnAlarmRaised;
+                    _services.Scan.Changed -= OnScanChanged;
                     _subscribed = false;
-                }
-                if (_scanDialog != null && !_scanDialog.IsDisposed)
-                {
-                    try { _scanDialog.Close(); _scanDialog.Dispose(); } catch { }
-                    _scanDialog = null;
                 }
                 if (_bubble != null && !_bubble.IsDisposed)
                 {

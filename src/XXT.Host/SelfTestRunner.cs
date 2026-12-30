@@ -580,6 +580,46 @@ namespace XXT.Host
                 + "，继续数=" + resumedCount + "，继续后已运行=" + snapResumed.Channels[0].ElapsedSeconds + "s，停止数=" + stoppedByCab + "，停止后=" + snapStopped.Channels[0].StateText);
             for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
 
+            // 配方条码规则/长度、库位配方选择同步、扫码自动识别按位/顺延、条码自动切换配方与运行日志分类
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var recipeA = new Recipe
+            {
+                Name = "自检-配方A", Model = "SELFTEST", TargetTemp = 55, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                BarcodeRule = "RULEA", BarcodeLength = 0,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "老化A", DurationSeconds = 120, SetTemperature = 55, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+            };
+            var recipeB = new Recipe
+            {
+                Name = "自检-配方B", Model = "SELFTEST", TargetTemp = 60, Tolerance = 5, TotalMinutes = 10, Enabled = true,
+                BarcodeRule = "RULEB", BarcodeLength = 15,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "老化B", DurationSeconds = 120, SetTemperature = 60, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+            };
+            var idA = services.Recipes.Save(recipeA, "admin", out err);
+            var idB = services.Recipes.Save(recipeB, "admin", out err);
+            string recErr;
+            var selectAOk = services.Engine.SetCabinetRecipe(0, idA, out recErr);
+            var syncSnap = services.Engine.CurrentSnapshot();
+            var perCab = services.Engine.SlotsPerCabinet;
+            var syncOk = selectAOk && services.Engine.GetCabinetRecipeId(0) == idA && syncSnap.Channels.Take(perCab).All(ch => ch.RecipeName == "自检-配方A");
+            string autoMsg1, autoMsg2, autoMsg3, autoMsg4;
+            var posOk = services.Scan.ScanAuto("A-01", "admin", 0, out autoMsg1) && services.Scan.PendingIndex == 0 && autoMsg1.Contains("按位");
+            var exactOk = services.Scan.ScanAuto("RULEA0001", "admin", 0, out autoMsg2) && autoMsg2.Contains("按位上料成功") && autoMsg2.Contains("自检-配方A");
+            var seqOk = services.Scan.ScanAuto("RULEA0002", "admin", 0, out autoMsg3) && autoMsg3.Contains("连续顺延上料成功") && services.Scan.PendingIndex == 2;
+            var afterScan = services.Engine.CurrentSnapshot();
+            var loadedOk = afterScan.Channels[0].State == ChannelState.Ready && afterScan.Channels[0].Sn == "RULEA0001"
+                           && afterScan.Channels[1].State == ChannelState.Ready && afterScan.Channels[1].Sn == "RULEA0002";
+            var switchOk = services.Scan.ScanAuto("RULEB1234567890", "admin", 0, out autoMsg4) && services.Engine.GetCabinetRecipeId(0) == idB
+                           && autoMsg4.Contains("自检-配方B") && services.Engine.CurrentSnapshot().Channels[3].RecipeName == "自检-配方B";
+            string autoMsg5;
+            var lenBlocked = !services.Scan.ScanAuto("RULEB123", "admin", 0, out autoMsg5) && autoMsg5.Contains("长度不符")
+                             && services.Engine.CurrentSnapshot().Channels[3].State == ChannelState.Idle;
+            var runLogs = services.Engine.CurrentSnapshot().RecentRunLogs;
+            var logClassOk = runLogs != null && runLogs.Any(l => l.Kind == "ALARM" && l.Message.Contains("条码长度")) && runLogs.Any(l => l.Kind == "OK" && l.Message.Contains("选择配方"));
+            Check("配方条码规则/长度 + 库位配方同步 + 自动识别按位/顺延 + 条码切换配方 + 运行日志分类",
+                idA > 0 && idB > 0 && syncOk && posOk && exactOk && seqOk && loadedOk && switchOk && lenBlocked && logClassOk,
+                "同步=" + syncOk + "，按位=" + autoMsg1 + " | " + autoMsg2 + "，顺延=" + autoMsg3 + "，切换=" + autoMsg4 + "，长度拦截=" + autoMsg5 + "，日志类=" + string.Join("/", runLogs.Take(4).Select(l => l.Kind + ":" + l.Tag).ToArray()));
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+
             // 程序文件导入导出
             var progFile = Path.Combine(root, "selftest_loop.xprog.json");
             services.Recipes.ExportProgram(services.Recipes.GetById(loopId), progFile);

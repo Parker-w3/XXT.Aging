@@ -42,6 +42,9 @@ namespace XXT.Application
             if (recipe.TargetTemp < 0 || recipe.TargetTemp > 150) { error = "目标温度应在 0~150℃ 之间"; return 0; }
             if (recipe.Tolerance < 0 || recipe.Tolerance > 20) { error = "温度公差应在 0~20℃ 之间"; return 0; }
             if (recipe.TotalMinutes <= 0) { error = "总时长必须大于 0"; return 0; }
+            recipe.BarcodeRule = (recipe.BarcodeRule ?? string.Empty).Trim();
+            if (recipe.BarcodeRule.Length > 64) { error = "条码规则长度不能超过 64 个字符"; return 0; }
+            if (recipe.BarcodeLength < 0 || recipe.BarcodeLength > 128) { error = "条码长度应在 0~128 之间（0 表示不限制）"; return 0; }
             // 旧版配方级限值/CAN 指令先分发到步骤，再按步骤校验
             recipe.NormalizeLegacy();
             if (recipe.Steps != null)
