@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using XXT.Domain;
 using XXT.Infrastructure;
@@ -30,9 +30,9 @@ namespace XXT.Application
             try { _repo.Add(record); }
             catch (Exception ex) { Logger.Error("报警写库失败: " + ex.Message); }
 
-            if (level == AlarmLevel.Error) Logger.Error("[" + source + "] " + message);
-            else if (level == AlarmLevel.Warning) Logger.Warn("[" + source + "] " + message);
-            else Logger.Info("[" + source + "] " + message);
+            if (level == AlarmLevel.Error) Logger.Error("[报警][" + source + "] " + message);
+            else if (level == AlarmLevel.Warning) Logger.Warn("[报警][" + source + "] " + message);
+            else Logger.Info("[报警][" + source + "] " + message);
 
             var handler = AlarmRaised;
             if (handler != null)
