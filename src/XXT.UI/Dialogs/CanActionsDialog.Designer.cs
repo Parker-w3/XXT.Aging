@@ -9,7 +9,6 @@ namespace XXT.UI.Dialogs
     {
         private UILabel uILabel1;
         private ChromeButton chromeButton1;
-        private UILabel _lblHint;
         private UIDataGridView _grid;
         private UIButton _btnAdd;
         private UIButton _btnRemove;
@@ -41,7 +40,6 @@ namespace XXT.UI.Dialogs
             cellStyle.SelectionForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             this.uILabel1 = new UILabel();
             this.chromeButton1 = new ChromeButton();
-            this._lblHint = new UILabel();
             this._grid = new UIDataGridView();
             this._btnAdd = new UIButton();
             this._btnRemove = new UIButton();
@@ -79,15 +77,6 @@ namespace XXT.UI.Dialogs
             this.chromeButton1.Name = "chromeButton1";
             this.chromeButton1.Kind = XXT.UI.ChromeButtonKind.Close;
             this.chromeButton1.Location = new System.Drawing.Point(976, 0);
-
-            this._lblHint.Name = "_lblHint";
-            this._lblHint.Text = "发送时机：进入步骤时 = 本步开始前发送一次（点亮/唤醒）；每个周期 = 每次轮询都发（读状态）；离开步骤时 = 本步结束/测试结束时发送（下电）。\r\n期望应答 ID 留空 = 只发不等应答；填写后按超时等待应答，失败自动重试（默认 3 次），仍失败且勾选「失败判不良」则直接判不良。";
-            this._lblHint.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
-            this._lblHint.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
-            this._lblHint.BackColor = System.Drawing.Color.White;
-            this._lblHint.Location = new System.Drawing.Point(22, 42);
-            this._lblHint.Size = new System.Drawing.Size(720, 40);
-            this._lblHint.StyleCustomMode = true;
 
             this._btnAdd.Name = "_btnAdd";
             this._btnAdd.Text = "添加指令";
@@ -184,7 +173,6 @@ namespace XXT.UI.Dialogs
 
             this.Controls.Add(this.uILabel1);
             this.Controls.Add(this.chromeButton1);
-            this.Controls.Add(this._lblHint);
             this.Controls.Add(this._btnAdd);
             this.Controls.Add(this._btnRemove);
             this.Controls.Add(this._grid);

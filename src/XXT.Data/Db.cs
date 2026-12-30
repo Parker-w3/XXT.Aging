@@ -160,6 +160,7 @@ CREATE INDEX IF NOT EXISTS IX_Alarms_Time ON Alarms(Time);
             EnsureColumn(conn, "TestRecords", "AvgCurrent", "REAL NOT NULL DEFAULT 0");
             EnsureColumn(conn, "TestRecords", "FailReason", "TEXT");
             EnsureColumn(conn, "TestRecords", "ExtraJson", "TEXT");
+            EnsureColumn(conn, "TestRecords", "CsvPath", "TEXT");
         }
 
         private static void EnsureColumn(SQLiteConnection conn, string table, string column, string definition)

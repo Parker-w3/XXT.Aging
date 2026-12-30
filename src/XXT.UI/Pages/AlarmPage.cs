@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -33,6 +33,7 @@ namespace XXT.UI.Pages
         public AlarmPage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -98,7 +99,7 @@ namespace XXT.UI.Pages
             _rows = new BindingList<AlarmRow>(rows);
             _grid.DataSource = _rows;
             _grid.ClearSelection();
-            _lblCount.Text = "共 " + rows.Count + " 条，未确认 " + _services.Alarms.UnacknowledgedCount() + " 条";
+            _lblCount.Text = Localization.Tr("共 " + rows.Count + " 条，未确认 " + _services.Alarms.UnacknowledgedCount() + " 条");
         }
 
         private void AcknowledgeSelected()

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -21,6 +21,7 @@ namespace XXT.UI.Dialogs
         public MesLogDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -79,7 +80,7 @@ namespace XXT.UI.Dialogs
         private void RefreshAll()
         {
             if (_services == null) return;
-            _lblMode.Text = "当前模式：" + DisplayNames.Of(_services.Settings.MesMode) + " · 站点 " + _services.Settings.Get("MesStation", "AGING-01");
+            _lblMode.Text = Localization.T("当前模式：", "Mode: ") + DisplayNames.Of(_services.Settings.MesMode) + Localization.T(" · 站点 ", " · Station ") + _services.Settings.Get("MesStation", "AGING-01");
             _lblFlow.Text = _services.Mes.DescribeFlow();
             RefreshRecords();
         }
@@ -94,7 +95,7 @@ namespace XXT.UI.Dialogs
                 var src = _services.Mes.CallLog;
                 for (var i = 0; i < src.Count; i++) rows.Add(src[i]);
                 _gridLog.DataSource = new BindingList<MesCallEntry>(rows);
-                _lblCount.Text = rows.Count == 0 ? "暂无记录" : "最近 " + rows.Count + " 条（最新在前）";
+                _lblCount.Text = rows.Count == 0 ? Localization.T("暂无记录", "No records") : Localization.T("最近 ", "Last ") + rows.Count + Localization.T(" 条（最新在前）", " entries (newest first)");
             }
             finally
             {

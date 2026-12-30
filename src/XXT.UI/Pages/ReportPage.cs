@@ -15,21 +15,6 @@ using XXT.UI.Forms;
 
 namespace XXT.UI.Pages
 {
-    public class RecordRow
-    {
-        public string EndTimeText { get; set; }
-        public string Sn { get; set; }
-        public string Model { get; set; }
-        public string RecipeName { get; set; }
-        public string Channel { get; set; }
-        public string ResultText { get; set; }
-        public string AvgTempText { get; set; }
-        public string MaxTempText { get; set; }
-        public string MinTempText { get; set; }
-        public string DurationText { get; set; }
-        public string Operator { get; set; }
-    }
-
     public partial class ReportPage : UserControl, IPageActivated
     {
         private const int MaxGridRows = 3000;
@@ -43,7 +28,6 @@ namespace XXT.UI.Pages
         }
 
         private readonly AppServices _services;
-        private IList<TestRecord> _records = new List<TestRecord>();
         private bool _built;
 
         private CsvDocument _csvDoc;
@@ -55,6 +39,7 @@ namespace XXT.UI.Pages
         public ReportPage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -67,12 +52,7 @@ namespace XXT.UI.Pages
 
         private void WireEvents()
         {
-            Ui.HookFitColumns(_grid);
-            _dtFrom.Value = DateTime.Today;
-            _dtTo.Value = DateTime.Today;
-            _txtSn.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) Query(); };
-            uIButton1.Click += delegate { Query(); };
-            uIButton2.Click += delegate { Export(); };
+            Ui.HookFitColumns(_gridCsv);
 
             // 历史 CSV 查看与勾选列绘图
             _cmbCsvFile.SelectedIndexChanged += delegate
@@ -104,17 +84,12 @@ namespace XXT.UI.Pages
         {
             base.OnLayout(e);
             if (!_built) return;
-            if (_toolbar == null || _gridCard == null || _csvBar == null) return;
+            if (_csvBar == null) return;
             int w = ClientSize.Width, h = ClientSize.Height;
-            _toolbar.SetBounds(0, 0, w, 70);
-            const int top = 76;
-            int recordsH = Math.Max(150, Math.Min(240, (int)Math.Round((h - top) * 0.30)));
-            _gridCard.SetBounds(0, top, w, recordsH);
-            int barY = top + recordsH + 6;
-            _csvBar.SetBounds(0, barY, w, 42);
-            _lblCsvInfo.SetBounds(648, 10, Math.Max(80, w - 656), 22);
-            int contentY = barY + 46;
-            int contentH = Math.Max(120, h - contentY - 4);
+            _csvBar.SetBounds(0, 0, w, 44);
+            _lblCsvInfo.SetBounds(648, 11, Math.Max(80, w - 656), 22);
+            int contentY = 50;
+            int contentH = Math.Max(160, h - contentY - 4);
             int dataW = Math.Max(420, (int)Math.Round(w * 0.60));
             _csvDataCard.SetBounds(0, contentY, dataW, contentH);
             _csvChartCard.SetBounds(dataW + 6, contentY, Math.Max(300, w - dataW - 6), contentH);
@@ -134,66 +109,7 @@ namespace XXT.UI.Pages
 
         public void OnActivated()
         {
-            Query();
             RefreshCsvFileList();
-        }
-
-        // ---------------- 测试记录查询 / 导出（原有功能） ----------------
-
-        private void Query()
-        {
-            var from = _dtFrom.Value.Date;
-            var to = _dtTo.Value.Date;
-            if (from > to)
-            {
-                Ui.Info(this, "起始日期不能晚于结束日期。");
-                return;
-            }
-            TestResult? result = null;
-            switch (_cmbResult.SelectedIndex)
-            {
-                case 1: result = TestResult.Pass; break;
-                case 2: result = TestResult.Fail; break;
-                case 3: result = TestResult.Aborted; break;
-            }
-            _records = _services.Reports.Query(from, to, _txtSn.Text, result);
-            var rows = _records.Select(r => new RecordRow
-            {
-                EndTimeText = r.EndTime == DateTime.MinValue ? "—" : r.EndTime.ToString("yyyy-MM-dd HH:mm:ss"),
-                Sn = r.Sn,
-                Model = r.Model,
-                RecipeName = r.RecipeName,
-                Channel = r.Channel,
-                ResultText = DisplayNames.Of(r.Result),
-                AvgTempText = r.AvgTemp.ToString("0.0") + "℃",
-                MaxTempText = r.MaxTemp.ToString("0.0") + "℃",
-                MinTempText = r.MinTemp.ToString("0.0") + "℃",
-                DurationText = r.DurationMinutes + " 分",
-                Operator = r.Operator
-            }).ToList();
-            _grid.DataSource = new BindingList<RecordRow>(rows);
-            _grid.ClearSelection();
-
-            var summary = _services.Reports.Summarize(_records);
-            _lblSummary.Text = "共 " + summary.Total + " 条记录　·　良品 " + summary.Pass + "　·　不良 " + summary.Fail + "　·　良率 " + summary.YieldPercent.ToString("0.0") + "%　·　平均温度 " + summary.AverageTemp.ToString("0.0") + "℃";
-        }
-
-        private void Export()
-        {
-            if (_records == null || _records.Count == 0)
-            {
-                Ui.Info(this, "当前查询结果为空，无法导出。");
-                return;
-            }
-            using (var dialog = new SaveFileDialog())
-            {
-                dialog.Filter = "CSV 文件 (*.csv)|*.csv";
-                dialog.FileName = "老化测试报表_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv";
-                dialog.InitialDirectory = AppPaths.ExportDir;
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                _services.Reports.ExportCsv(_records, dialog.FileName);
-                Ui.Info(this, "已导出 " + _records.Count + " 条记录到：\n" + dialog.FileName);
-            }
         }
 
         // ---------------- 历史产品数据 CSV 查看与绘图 ----------------
@@ -235,7 +151,7 @@ namespace XXT.UI.Pages
                 {
                     if (!LoadCsvFile(_csvFilePaths[idx], false) && _lblCsvInfo != null)
                     {
-                        _lblCsvInfo.Text = "无法读取 " + Path.GetFileName(_csvFilePaths[idx]) + "（可能被其它程序占用或文件为空）";
+                        _lblCsvInfo.Text = Localization.Tr("无法读取 " + Path.GetFileName(_csvFilePaths[idx]) + "（可能被其它程序占用或文件为空）");
                     }
                 }
                 else
@@ -262,16 +178,16 @@ namespace XXT.UI.Pages
             _cmbCsvX.Items.Clear();
             _clCsvColumns.Items.Clear();
             _csvColumnLoading = false;
-            _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, "暂无 CSV 数据");
-            if (_lblCsvInfo != null) _lblCsvInfo.Text = "CSV 目录：" + (dir ?? string.Empty) + " · 暂无 CSV 文件";
+            _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, Localization.T("暂无 CSV 数据", "No CSV data"));
+            if (_lblCsvInfo != null) _lblCsvInfo.Text = Localization.T("CSV 目录：", "CSV folder: ") + (dir ?? string.Empty) + Localization.T(" · 暂无 CSV 文件", " · No CSV files");
         }
 
         private void OpenCsvWithDialog()
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "打开历史产品数据 CSV";
-                dlg.Filter = "CSV 文件 (*.csv)|*.csv|所有文件 (*.*)|*.*";
+                dlg.Title = Localization.T("打开历史产品数据 CSV", "Open Historical Product CSV");
+                dlg.Filter = Localization.T("CSV 文件 (*.csv)|*.csv|所有文件 (*.*)|*.*", "CSV files (*.csv)|*.csv|All files (*.*)|*.*");
                 try { dlg.InitialDirectory = _services.Settings.CsvDirectory; } catch { }
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 LoadCsvFile(dlg.FileName);
@@ -322,13 +238,13 @@ namespace XXT.UI.Pages
             if (_lblCsvInfo == null) return;
             if (_csvDoc == null)
             {
-                _lblCsvInfo.Text = "CSV 目录：" + (_services == null ? string.Empty : _services.Settings.CsvDirectory);
+                _lblCsvInfo.Text = Localization.T("CSV 目录：", "CSV folder: ") + (_services == null ? string.Empty : _services.Settings.CsvDirectory);
                 return;
             }
-            var rowsNote = _csvDoc.Rows.Count > MaxGridRows ? "（表格显示前 " + MaxGridRows + " 行）" : string.Empty;
+            var rowsNote = _csvDoc.Rows.Count > MaxGridRows ? Localization.T("（表格显示前 ", "(showing first ") + MaxGridRows + Localization.T(" 行）", " rows)") : string.Empty;
             var dir = string.Empty;
             try { dir = Path.GetDirectoryName(_csvLoadedPath) ?? string.Empty; } catch { }
-            _lblCsvInfo.Text = Path.GetFileName(_csvLoadedPath) + " · " + _csvDoc.Rows.Count + " 行 × " + _csvDoc.Headers.Count + " 列" + rowsNote + " · " + dir;
+            _lblCsvInfo.Text = Path.GetFileName(_csvLoadedPath) + " · " + _csvDoc.Rows.Count + Localization.T(" 行 × ", " rows x ") + _csvDoc.Headers.Count + Localization.T(" 列", " cols") + rowsNote + " · " + dir;
         }
 
         private void PopulateCsvGrid()
@@ -340,7 +256,7 @@ namespace XXT.UI.Pages
             for (var i = 0; i < _csvDoc.Headers.Count; i++)
             {
                 var header = (_csvDoc.Headers[i] ?? string.Empty).Trim();
-                if (header.Length == 0) header = "列" + (i + 1);
+                if (header.Length == 0) header = Localization.T("列", "Col ") + (i + 1);
                 var name = header;
                 var seq = 2;
                 while (!used.Add(name)) { name = header + "_" + seq; seq++; }
@@ -360,6 +276,7 @@ namespace XXT.UI.Pages
             }
             _gridCsv.DataSource = null;
             _gridCsv.DataSource = table;
+            foreach (DataGridViewColumn col in _gridCsv.Columns) col.HeaderText = Localization.Tr(col.HeaderText);
             _gridCsv.ClearSelection();
         }
 
@@ -368,7 +285,7 @@ namespace XXT.UI.Pages
             if (_csvDoc == null) return;
             _csvColumnLoading = true;
             _cmbCsvX.Items.Clear();
-            foreach (var h in _csvDoc.Headers) _cmbCsvX.Items.Add(h ?? string.Empty);
+            foreach (var h in _csvDoc.Headers) _cmbCsvX.Items.Add(Localization.Tr(h ?? string.Empty));
             var xIdx = FindDefaultXColumn();
             if (_cmbCsvX.Items.Count > 0)
             {
@@ -599,7 +516,7 @@ namespace XXT.UI.Pages
             if (IsDisposed || _csvChart == null) return;
             if (_csvDoc == null || _csvDoc.Rows.Count == 0)
             {
-                _csvChart.SetSeries(null, CsvAxisKind.Category, DateTime.MinValue, "请选择 CSV 文件");
+                _csvChart.SetSeries(null, CsvAxisKind.Category, DateTime.MinValue, Localization.T("请选择 CSV 文件", "Select a CSV file"));
                 return;
             }
             var items = new List<CsvColumnItem>();
@@ -610,7 +527,7 @@ namespace XXT.UI.Pages
             }
             if (items.Count == 0)
             {
-                _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, "请勾选 Y 轴列");
+                _csvChart.SetSeries(null, CsvAxisKind.Numeric, DateTime.MinValue, Localization.T("请勾选 Y 轴列", "Check Y-axis columns"));
                 return;
             }
             var xIdx = _cmbCsvX.SelectedIndex;
@@ -661,7 +578,7 @@ namespace XXT.UI.Pages
             }
             if (seriesList.Count == 0)
             {
-                _csvChart.SetSeries(null, xKind, origin, "所勾选的列没有可绘制的数值数据");
+                _csvChart.SetSeries(null, xKind, origin, Localization.T("所勾选的列没有可绘制的数值数据", "Selected columns contain no numeric data to plot"));
                 return;
             }
             _csvChart.SetSeries(seriesList, xKind, origin, null);

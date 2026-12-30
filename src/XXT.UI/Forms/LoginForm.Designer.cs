@@ -20,6 +20,7 @@ namespace XXT.UI.Forms
         private UITextBox _txtPassword;
         private UILabel _lblError;
         private UIButton _btnLogin;
+        private UILabel _lblLang;
         /// <summary>设计器生成的界面初始化代码，请在 Visual Studio 设计器中编辑本界面。</summary>
         private void InitializeComponent()
         {
@@ -37,6 +38,7 @@ namespace XXT.UI.Forms
             this._txtPassword = new UITextBox();
             this._lblError = new UILabel();
             this._btnLogin = new UIButton();
+            this._lblLang = new UILabel();
             this.Name = "LoginForm";
             this.Text = "XXT 老化测试系统 - 登录";
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
@@ -150,9 +152,20 @@ namespace XXT.UI.Forms
             this._btnLogin.FillSelectedColor = System.Drawing.Color.FromArgb(30, 90, 134);
             this._btnLogin.RectColor = System.Drawing.Color.FromArgb(24, 73, 109);
             this._btnLogin.StyleCustomMode = true;
+            this._lblLang.Name = "_lblLang";
+            this._lblLang.Text = "EN";
+            this._lblLang.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.0F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
+            this._lblLang.ForeColor = System.Drawing.Color.FromArgb(240, 243, 245);
+            this._lblLang.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
+            this._lblLang.Location = new System.Drawing.Point(804, 0);
+            this._lblLang.Size = new System.Drawing.Size(48, 34);
+            this._lblLang.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            this._lblLang.Cursor = System.Windows.Forms.Cursors.Hand;
+            this._lblLang.StyleCustomMode = true;
             this.Controls.Add(this._btnClose);
             this.Controls.Add(this._titleStrip);
             this._titleStrip.Controls.Add(this.uILabel1);
+            this._titleStrip.Controls.Add(this._lblLang);
             this.Controls.Add(this._brand);
             this.Controls.Add(this.roundedPanel1);
             this.roundedPanel1.Controls.Add(this.uILabel2);

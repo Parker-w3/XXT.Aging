@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using XXT.Domain;
 
 namespace XXT.UI
 {
@@ -58,10 +59,16 @@ namespace XXT.UI
 
             // 系统名称
             var titleY = Math.Max(140, h / 2 - 64);
-            using (var font = Theme.Font(20f, FontStyle.Bold))
+            var brandTitle = Localization.T("工业老化测试系统", "Industrial Aging Test System");
+            var titleSize = 20f;
+            using (var measureFont = Theme.Font(titleSize, FontStyle.Bold))
+            {
+                while (titleSize > 11f && g.MeasureString(brandTitle, measureFont).Width > w - 72) titleSize -= 0.5f;
+            }
+            using (var font = Theme.Font(titleSize, FontStyle.Bold))
             using (var brush = new SolidBrush(Color.White))
             {
-                g.DrawString("工业老化测试系统", font, brush, 38, titleY);
+                g.DrawString(brandTitle, font, brush, 38, titleY);
             }
             using (var mark = new SolidBrush(Theme.Primary))
             {

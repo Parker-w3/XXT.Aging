@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 using Sunny.UI;
+using XXT.Domain;
 
 namespace XXT.UI
 {
@@ -261,17 +262,17 @@ namespace XXT.UI
 
         public static void Info(Control owner, string text, string title = "提示")
         {
-            MessageBox.Show(owner == null ? null : owner.FindForm(), text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(owner == null ? null : owner.FindForm(), Localization.Tr(text), Localization.Tr(title), MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         public static bool Confirm(Control owner, string text, string title = "请确认")
         {
-            return MessageBox.Show(owner == null ? null : owner.FindForm(), text, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
+            return MessageBox.Show(owner == null ? null : owner.FindForm(), Localization.Tr(text), Localization.Tr(title), MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
         }
 
         public static void Error(Control owner, string text, string title = "操作失败")
         {
-            MessageBox.Show(owner == null ? null : owner.FindForm(), text, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(owner == null ? null : owner.FindForm(), Localization.Tr(text), Localization.Tr(title), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         public static void SetDoubleBuffered(Control control)

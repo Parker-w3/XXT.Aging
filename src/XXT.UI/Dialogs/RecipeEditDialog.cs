@@ -94,6 +94,7 @@ namespace XXT.UI.Dialogs
         public RecipeEditDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -171,7 +172,7 @@ namespace XXT.UI.Dialogs
 
         private void LoadData()
         {
-            Text = _editing == null ? "新增配方" : "编辑配方";
+            Text = _editing == null ? Localization.T("新增配方", "New Recipe") : Localization.T("编辑配方", "Edit Recipe");
             uILabel1.Text = Text;
             _steps = new BindingList<RecipeStepRow>();
             if (_editing != null)
@@ -251,7 +252,7 @@ namespace XXT.UI.Dialogs
             if (row == null) { Ui.Info(this, "请先在表格中选中要设置的步骤。"); return; }
             var scratch = new Recipe();
             CopyRowToRecipe(row, scratch);
-            using (var dlg = new LimitsDialog(scratch, "第 " + row.Seq + " 步 · 判定限值"))
+            using (var dlg = new LimitsDialog(scratch, Localization.Tr("第 " + row.Seq + " 步 · 判定限值")))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
@@ -266,7 +267,7 @@ namespace XXT.UI.Dialogs
             _grid.EndEdit();
             var row = CurrentRow();
             if (row == null) { Ui.Info(this, "请先在表格中选中要设置的步骤。"); return; }
-            using (var dlg = new CanActionsDialog(row.CanActionsJson, "第 " + row.Seq + " 步 · CAN 指令"))
+            using (var dlg = new CanActionsDialog(row.CanActionsJson, Localization.Tr("第 " + row.Seq + " 步 · CAN 指令")))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {

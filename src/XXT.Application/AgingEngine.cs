@@ -371,7 +371,7 @@ namespace XXT.Application
             {
                 // 上一步结束：按上一步的限值汇总判定（每步限值可不同）
                 var prevStep = c.Steps != null && c.StepIndex >= 0 && c.StepIndex < c.Steps.Count ? c.Steps[c.StepIndex] : null;
-                var prevReason = FinalizeStep(c, prevStep);
+                var prevReason = FinalizeStep(c, prevStep, IsChamberActive(c));
                 if (!string.IsNullOrEmpty(prevReason))
                 {
                     FailChannel(c, now, "步骤 " + (prevStep.Index + 1) + " " + prevStep.Name + "：" + prevReason);
@@ -429,13 +429,19 @@ namespace XXT.Application
                 c.SampleCount++;
                 if (c.CurrentTemp > c.MaxTemp) c.MaxTemp = c.CurrentTemp;
                 if (c.CurrentTemp < c.MinTemp) c.MinTemp = c.CurrentTemp;
+                if (step != null)
+                {
+                    step.CountTemp++;
+                    if (c.CurrentTemp > step.MaxTemp) step.MaxTemp = c.CurrentTemp;
+                    if (c.CurrentTemp < step.MinTemp) step.MinTemp = c.CurrentTemp;
+                }
             }
             c.Progress = Math.Min(99.9, c.ElapsedSeconds * 100.0 / c.DurationSeconds);
 
             // 硬超温保护：超过工艺上限 + 5℃ 立即停止并报警（仅接入温箱时）
             if (chamberActive)
             {
-                var hardLimit = StepMaxSetTemp(c) + c.Tolerance + 5.0;
+                var hardLimit = StepSetTemp(c, step) + c.Tolerance + 5.0;
                 if (c.CurrentTemp > hardLimit)
                 {
                     c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
@@ -449,7 +455,7 @@ namespace XXT.Application
             if (step != null && step.Source != null)
             {
                 var violation = JudgementService.CheckSample(step.Source, c.CurrentTemp, c.MeasuredHumidity, c.MeasuredVoltage, c.MeasuredCurrent,
-                    chamberActive && c.SampleCount > 0, c.HasHumidity, c.HasVoltage, c.HasCurrent);
+                    chamberActive && c.SampleCount > 0, c.HasHumidity, c.HasVoltage, c.HasCurrent, c.Tolerance);
                 if (!string.IsNullOrEmpty(violation))
                 {
                     FailChannel(c, now, "步骤 " + (step.Index + 1) + " " + step.Name + "：" + violation);
@@ -496,13 +502,13 @@ namespace XXT.Application
                 tempOk = maxTemp <= limit + 0.01 && !c.TempExceeded && maxTemp < limit + 5.0;
                 if (!tempOk && failReasons.Count == 0)
                 {
-                    failReasons.Add("温度最高 " + maxTemp.ToString("0.0") + "℃ 超过工艺上限 " + limit.ToString("0.0") + "℃");
+                    failReasons.Add("温度最高 " + maxTemp.ToString("0.0") + "℃ 超过上限 " + limit.ToString("0.0") + "℃");
                 }
             }
 
             // 最后一步结束汇总判定（按该步骤限值：电压/电流/湿度极值 + 该步是否要求已点亮）
             var lastStep = c.Steps != null && c.StepIndex >= 0 && c.StepIndex < c.Steps.Count ? c.Steps[c.StepIndex] : null;
-            var finalReason = FinalizeStep(c, lastStep);
+            var finalReason = FinalizeStep(c, lastStep, chamberActive);
             if (!string.IsNullOrEmpty(finalReason) && !failReasons.Contains(finalReason)) failReasons.Add(finalReason);
 
             var pass = tempOk && failReasons.Count == 0;
@@ -553,6 +559,7 @@ namespace XXT.Application
                 AvgCurrent = c.CountI > 0 ? Math.Round(c.SumCurrent / c.CountI, 3) : 0,
                 FailReason = pass ? string.Empty : c.FailReason,
                 ExtraJson = BuildRecordExtra(c, pass),
+                CsvPath = csvPath,
                 Remark = "共 " + c.Steps.Count + " 步" + (_settings.Simulation ? " · 仿真压缩 ×" + DemoTimeScale : string.Empty)
             };
 
@@ -596,14 +603,27 @@ namespace XXT.Application
         }
 
         /// <summary>按步骤限值汇总本步极值与点亮要求：返回 null 表示本步通过，否则返回不良原因。</summary>
-        private static string FinalizeStep(ChannelRuntime c, StepRuntime step)
+        private static string FinalizeStep(ChannelRuntime c, StepRuntime step, bool chamberActive)
         {
             if (c == null || step == null || step.Source == null) return null;
-            return JudgementService.CheckFinal(step.Source,
+            var reason = JudgementService.CheckFinal(step.Source,
                 step.MinVoltage == double.MaxValue ? 0 : step.MinVoltage, step.MaxVoltage == double.MinValue ? 0 : step.MaxVoltage,
                 step.MinCurrent == double.MaxValue ? 0 : step.MinCurrent, step.MaxCurrent == double.MinValue ? 0 : step.MaxCurrent,
                 step.MinHumidity == double.MaxValue ? 0 : step.MinHumidity, step.MaxHumidity == double.MinValue ? 0 : step.MaxHumidity,
                 step.CountV > 0, step.CountI > 0, step.CountHum > 0, c.LitState == "已点亮");
+            if (!string.IsNullOrEmpty(reason)) return reason;
+            // 本步骤温度汇总：最高温度不得超过「本步设定温度 + 配方温度公差」
+            if (chamberActive && step.SetTemperature > 0 && step.CountTemp > 0)
+            {
+                var limit = step.SetTemperature + c.Tolerance;
+                if (step.MaxTemp > limit + 0.01)
+                {
+                    var inv = CultureInfo.InvariantCulture;
+                    return "温度最高 " + step.MaxTemp.ToString("0.0", inv) + "℃ 超过上限 " + limit.ToString("0.0", inv)
+                           + "℃（设定 " + step.SetTemperature.ToString("0.0", inv) + "℃ + 公差 " + c.Tolerance.ToString("0.0", inv) + "℃）";
+                }
+            }
+            return null;
         }
 
         private void FaultInternal(ChannelRuntime c, string message, AlarmLevel level)
@@ -632,13 +652,20 @@ namespace XXT.Application
             return c.Steps[c.Steps.Count - 1];
         }
 
+        /// <summary>当前步骤的设定温度（步骤未填温度时回退到配方目标温度）。</summary>
+        private static double StepSetTemp(ChannelRuntime c, StepRuntime step)
+        {
+            if (step != null && step.SetTemperature > 0) return step.SetTemperature;
+            return c.TargetTemp > 0 ? c.TargetTemp : 25;
+        }
+
+        /// <summary>整个配方所有步骤中的最高设定温度（仅用于整段结束时复核温度上限，配方目标温度不参与覆盖步骤）。</summary>
         private static double StepMaxSetTemp(ChannelRuntime c)
         {
-            if (c.Steps == null || c.Steps.Count == 0) return Math.Max(c.TargetTemp, c.TargetTemp > 0 ? c.TargetTemp : 25);
+            if (c.Steps == null || c.Steps.Count == 0) return c.TargetTemp > 0 ? c.TargetTemp : 25;
             var max = double.MinValue;
             foreach (var s in c.Steps) if (s.SetTemperature > max) max = s.SetTemperature;
-            if (c.Recipe != null && c.Recipe.TargetTemp > max) max = c.Recipe.TargetTemp;
-            return max;
+            return max > 0 ? max : (c.TargetTemp > 0 ? c.TargetTemp : 25);
         }
 
         private void StartInternal(ChannelRuntime c, string sn, Recipe recipe, string message, string operatorName, string workOrder)
@@ -2463,17 +2490,17 @@ namespace XXT.Application
             var stepText = string.Empty;
             if (c.State == ChannelState.Running && !c.PowerStarting && c.Steps != null && c.Steps.Count > 0)
             {
-                stepText = "步骤 " + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName;
+                stepText = Localization.T("步骤 ", "Step ") + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName;
             }
             else if (c.State == ChannelState.Running && c.PowerStarting)
             {
-                stepText = "正在启动";
+                stepText = Localization.T("正在启动", "Starting");
             }
             else if (c.State == ChannelState.Paused)
             {
                 stepText = c.Steps != null && c.Steps.Count > 0
-                    ? "已暂停 · 步骤 " + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName
-                    : "已暂停";
+                    ? Localization.T("已暂停 · 步骤 ", "Paused · Step ") + (Math.Min(c.StepIndex, c.Steps.Count - 1) + 1) + "/" + c.Steps.Count + " " + c.StepName
+                    : Localization.T("已暂停", "Paused");
             }
             return new ChannelSnapshot
             {
@@ -2484,14 +2511,14 @@ namespace XXT.Application
                 Row = c.Row,
                 Col = c.Col,
                 PositionCode = SlotCodeParser.FormatPosition(c.Index, _slotRows, _slotCols),
-                SlotText = "第 " + (c.Row + 1) + " 行 第 " + (c.Col + 1) + " 列",
+                SlotText = Localization.T("第 ", "Row ") + (c.Row + 1) + Localization.T(" 行 第 ", " Col ") + (c.Col + 1) + Localization.T(" 列", ""),
                 State = c.State,
-                StateText = c.State == ChannelState.Running && c.PowerStarting ? "正在启动" : DisplayNames.Of(c.State),
+                StateText = c.State == ChannelState.Running && c.PowerStarting ? Localization.T("正在启动", "Starting") : DisplayNames.Of(c.State),
                 PowerStarting = c.PowerStarting,
                 Sn = c.Sn ?? string.Empty,
                 RecipeName = !string.IsNullOrEmpty(c.RecipeName) ? c.RecipeName : (c.AssignedRecipeName ?? string.Empty),
                 Model = c.Model ?? string.Empty,
-                TargetTemp = (c.State == ChannelState.Idle || c.State == ChannelState.Ready || c.State == ChannelState.NoProduct || c.State == ChannelState.Disabled) ? 0 : c.TargetTemp,
+                TargetTemp = (c.State == ChannelState.Idle || c.State == ChannelState.Ready || c.State == ChannelState.NoProduct || c.State == ChannelState.Disabled) ? 0 : StepSetTemp(c, CurrentStep(c)),
                 CurrentTemp = Math.Round(c.CurrentTemp, 1),
                 Progress = Math.Round(c.Progress, 1),
                 ElapsedSeconds = c.ElapsedSeconds,
@@ -2531,14 +2558,16 @@ namespace XXT.Application
                 detail.MinTemp = Math.Round(minTemp, 1);
                 detail.AvgTemp = Math.Round(avg, 1);
                 detail.Tolerance = c.Tolerance;
-                detail.UpperLimit = Math.Round(StepMaxSetTemp(c) + c.Tolerance, 1);
-                detail.HardLimit = Math.Round(StepMaxSetTemp(c) + c.Tolerance + 5.0, 1);
+                var curStep = CurrentStep(c);
+                var curSet = StepSetTemp(c, curStep);
+                detail.UpperLimit = Math.Round(curSet + c.Tolerance, 1);
+                detail.HardLimit = Math.Round(curSet + c.Tolerance + 5.0, 1);
                 detail.SampleCount = c.SampleCount;
                 detail.StartTime = c.StartTime == default(DateTime) ? (DateTime?)null : c.StartTime;
                 detail.EndTime = c.EndTime;
                 detail.Operator = c.Operator ?? string.Empty;
                 detail.CabinetLetter = SettingsService.CabinetLetter(c.CabinetIndex);
-                detail.SlotText = "第 " + (c.Row + 1) + " 行 第 " + (c.Col + 1) + " 列";
+                detail.SlotText = Localization.T("第 ", "Row ") + (c.Row + 1) + Localization.T(" 行 第 ", " Col ") + (c.Col + 1) + Localization.T(" 列", "");
                 detail.PositionCode = SlotCodeParser.FormatPosition(c.Index, _slotRows, _slotCols);
 
                 var step = CurrentStep(c);
@@ -2558,17 +2587,17 @@ namespace XXT.Application
                     for (var i = 0; i < c.Steps.Count; i++)
                     {
                         var s = c.Steps[i];
-                        var status = "未开始";
+                        var status = Localization.T("未开始", "Pending");
                         if (c.State == ChannelState.Pass || c.State == ChannelState.Fail || c.State == ChannelState.Fault)
                         {
-                            if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
-                            else if (c.ElapsedSeconds > s.StartAt) status = "已中断";
+                            if (c.ElapsedSeconds >= s.EndAt) status = Localization.T("已完成", "Done");
+                            else if (c.ElapsedSeconds > s.StartAt) status = Localization.T("已中断", "Abort");
                         }
                         else if (c.State == ChannelState.Running || c.State == ChannelState.Paused)
                         {
-                            if (c.PowerStarting) status = "待启动";
-                            else if (c.ElapsedSeconds >= s.EndAt) status = "已完成";
-                            else if (s.Index == c.StepIndex) status = c.State == ChannelState.Paused ? "已暂停" : "进行中";
+                            if (c.PowerStarting) status = Localization.T("待启动", "Ready");
+                            else if (c.ElapsedSeconds >= s.EndAt) status = Localization.T("已完成", "Done");
+                            else if (s.Index == c.StepIndex) status = c.State == ChannelState.Paused ? Localization.T("已暂停", "Paused") : Localization.T("进行中", "Running");
                         }
                         detail.Steps.Add(new ChannelStepInfo
                         {
@@ -2581,7 +2610,7 @@ namespace XXT.Application
                             SetVoltage = Math.Round(s.SetVoltage, 1),
                             SetCurrent = Math.Round(s.SetCurrent, 2),
                             LoadOn = s.LoadOn,
-                            LoadText = s.LoadOn ? "是" : "否",
+                            LoadText = Localization.T(s.LoadOn ? "是" : "否", s.LoadOn ? "Yes" : "No"),
                             Status = status
                         });
                     }
@@ -2610,7 +2639,7 @@ namespace XXT.Application
                     }
                     else
                     {
-                        detail.CanStatusText = _settings.Simulation ? "未配置 CAN 设备（使用仿真回读）" : "未配置 CAN 设备";
+                        detail.CanStatusText = _settings.Simulation ? Localization.T("未配置 CAN 设备（使用仿真回读）", "CAN device not configured (using simulation)") : Localization.T("未配置 CAN 设备", "CAN device not configured");
                     }
                 }
                 catch { detail.CanStatusText = string.Empty; }
@@ -2872,7 +2901,7 @@ namespace XXT.Application
             lock (_logsLock)
             {
                 snapshot.RecentLogs = _logs.Skip(Math.Max(0, _logs.Count - 8)).ToList();
-                snapshot.RecentRunLogs = _runLogs.Skip(Math.Max(0, _runLogs.Count - 30)).Reverse().ToList();
+                snapshot.RecentRunLogs = _runLogs.Skip(Math.Max(0, _runLogs.Count - 200)).Reverse().ToList();
             }
             return snapshot;
         }
@@ -2892,7 +2921,7 @@ namespace XXT.Application
                 _logs.Add(line);
                 if (_logs.Count > 80) _logs.RemoveAt(0);
                 _runLogs.Add(item);
-                if (_runLogs.Count > 80) _runLogs.RemoveAt(0);
+                if (_runLogs.Count > 200) _runLogs.RemoveAt(0);
             }
         }
 
@@ -2986,6 +3015,10 @@ namespace XXT.Application
             public int CountV;
             public int CountI;
             public int CountHum;
+            /// <summary>本步骤实测温度统计（步骤结束时按本步设定温度 + 配方温度公差复核）。</summary>
+            public double MinTemp = double.MaxValue;
+            public double MaxTemp = double.MinValue;
+            public int CountTemp;
         }
 
         private class ChannelRuntime

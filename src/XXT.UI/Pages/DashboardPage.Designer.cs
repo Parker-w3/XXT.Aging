@@ -195,6 +195,7 @@ namespace XXT.UI.Pages
             this._btnStopCabinet.ForeDisableColor = System.Drawing.Color.FromArgb(107, 120, 134);
             this._btnStopCabinet.StyleCustomMode = true;
             this._channelsPanel.Name = "_channelsPanel";
+            this._channelsPanel.AutoScroll = false;
             this._channelsPanel.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
             this._channelsPanel.Location = new System.Drawing.Point(0, 54);
             this._channelsPanel.Size = new System.Drawing.Size(1034, 652);

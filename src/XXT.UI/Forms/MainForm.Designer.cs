@@ -14,6 +14,7 @@ namespace XXT.UI.Forms
         private UILabel _lblClock;
         private UILabel _lblUser;
         private TitleButton _btnLogout;
+        private TitleButton _btnLang;
         private ChromeButton _btnMin;
         private ChromeButton _btnMax;
         private ChromeButton _btnClose;
@@ -21,6 +22,7 @@ namespace XXT.UI.Forms
         private MenuTab tabDashboard;
         private MenuTab tabRecipes;
         private MenuTab tabDevices;
+        private MenuTab tabCapacity;
         private MenuTab tabReports;
         private MenuTab tabAlarms;
         private MenuTab tabDebug;
@@ -39,6 +41,7 @@ namespace XXT.UI.Forms
             this._lblClock = new UILabel();
             this._lblUser = new UILabel();
             this._btnLogout = new TitleButton();
+            this._btnLang = new TitleButton();
             this._btnMin = new ChromeButton();
             this._btnMax = new ChromeButton();
             this._btnClose = new ChromeButton();
@@ -46,6 +49,7 @@ namespace XXT.UI.Forms
             this.tabDashboard = new MenuTab();
             this.tabRecipes = new MenuTab();
             this.tabDevices = new MenuTab();
+            this.tabCapacity = new MenuTab();
             this.tabReports = new MenuTab();
             this.tabAlarms = new MenuTab();
             this.tabDebug = new MenuTab();
@@ -107,6 +111,9 @@ namespace XXT.UI.Forms
             this._btnLogout.Name = "_btnLogout";
             this._btnLogout.Text = "注销";
             this._btnLogout.Location = new System.Drawing.Point(1052, 5);
+            this._btnLang.Name = "_btnLang";
+            this._btnLang.Text = "EN";
+            this._btnLang.Location = new System.Drawing.Point(1052, 5);
             this._btnMin.Name = "_btnMin";
             this._btnMin.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._btnMin.Location = new System.Drawing.Point(1308, 0);
@@ -144,6 +151,13 @@ namespace XXT.UI.Forms
             this.tabDevices.Size = new System.Drawing.Size(84, 36);
             this.tabDevices.TabIndex = 2;
             this.tabDevices.Text = "设备管理";
+            this.tabCapacity.BackColor = System.Drawing.Color.FromArgb(247, 248, 249);
+            this.tabCapacity.Key = "capacity";
+            this.tabCapacity.Location = new System.Drawing.Point(268, 0);
+            this.tabCapacity.Name = "tabCapacity";
+            this.tabCapacity.Size = new System.Drawing.Size(84, 36);
+            this.tabCapacity.TabIndex = 3;
+            this.tabCapacity.Text = "产能统计";
             this.tabReports.BackColor = System.Drawing.Color.FromArgb(247, 248, 249);
             this.tabReports.Key = "reports";
             this.tabReports.Location = new System.Drawing.Point(268, 0);
@@ -192,6 +206,7 @@ namespace XXT.UI.Forms
             this._titleBar.Controls.Add(this._lblClock);
             this._titleBar.Controls.Add(this._lblUser);
             this._titleBar.Controls.Add(this._btnLogout);
+            this._titleBar.Controls.Add(this._btnLang);
             this._titleBar.Controls.Add(this._btnMin);
             this._titleBar.Controls.Add(this._btnMax);
             this._titleBar.Controls.Add(this._btnClose);
@@ -199,6 +214,7 @@ namespace XXT.UI.Forms
             this._menuBar.Controls.Add(this.tabDashboard);
             this._menuBar.Controls.Add(this.tabRecipes);
             this._menuBar.Controls.Add(this.tabDevices);
+            this._menuBar.Controls.Add(this.tabCapacity);
             this._menuBar.Controls.Add(this.tabReports);
             this._menuBar.Controls.Add(this.tabAlarms);
             this._menuBar.Controls.Add(this.tabDebug);

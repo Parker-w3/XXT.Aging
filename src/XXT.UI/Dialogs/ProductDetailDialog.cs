@@ -29,6 +29,17 @@ namespace XXT.UI.Dialogs
         public ProductDetailDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
+            if (Localization.IsEnglish)
+            {
+                // 英文列头较长，微调固定列宽避免省略号
+                colSetTemperature.Tag = -108; colSetTemperature.Width = 108;
+                colSetVoltage.Tag = -74; colSetVoltage.Width = 74;
+                colSetCurrent.Tag = -74; colSetCurrent.Width = 74;
+                colLoadText.Tag = -58; colLoadText.Width = 58;
+                colDurationText.Tag = -72; colDurationText.Width = 72;
+                colStatus.Tag = -78; colStatus.Width = 78;
+            }
             _kpis.AddRange(new[] { statCard1, statCard2, statCard3, statCard4, statCard5, statCard6 });
             WireEvents();
         }
@@ -122,58 +133,58 @@ namespace XXT.UI.Dialogs
             var ch = d.Channel;
             var stateColor = Theme.StateColor(ch.State);
 
-            _lblSn.Text = string.IsNullOrEmpty(ch.Sn) ? "（空位置）" : ch.Sn;
-            _lblPosition.Text = "位置 " + ch.Name + " · " + ch.Cabinet + " · " + d.SlotText + " · 位置码 " + d.PositionCode;
-            _lblMeta.Text = "配方：" + (string.IsNullOrEmpty(ch.RecipeName) ? "—" : ch.RecipeName)
-                            + " · 机型：" + (string.IsNullOrEmpty(ch.Model) ? "—" : ch.Model)
-                            + " · 工单：" + (string.IsNullOrEmpty(ch.WorkOrder) ? "—" : ch.WorkOrder);
-            _lblState.Text = ch.StateText;
+            _lblSn.Text = string.IsNullOrEmpty(ch.Sn) ? Localization.T("（空位置）", "(empty slot)") : ch.Sn;
+            _lblPosition.Text = Localization.T("位置 ", "Position ") + ch.Name + " · " + Localization.Tr(ch.Cabinet) + " · " + d.SlotText + Localization.T(" · 位置码 ", " · Position Code ") + d.PositionCode;
+            _lblMeta.Text = Localization.T("配方：", "Recipe: ") + (string.IsNullOrEmpty(ch.RecipeName) ? "—" : ch.RecipeName)
+                            + Localization.T(" · 机型：", " · Model: ") + (string.IsNullOrEmpty(ch.Model) ? "—" : ch.Model)
+                            + Localization.T(" · 工单：", " · WO: ") + (string.IsNullOrEmpty(ch.WorkOrder) ? "—" : ch.WorkOrder);
+            _lblState.Text = Localization.Tr(ch.StateText);
             _stateBadge.BackColor = stateColor;
-            _lblTitle.Text = "产品详细数据" + (string.IsNullOrEmpty(ch.Sn) ? string.Empty : " · " + ch.Sn);
+            _lblTitle.Text = Localization.T("产品详细数据", "Product Detail") + (string.IsNullOrEmpty(ch.Sn) ? string.Empty : " · " + ch.Sn);
             _btnUnload.Visible = ch.State == ChannelState.Ready;
 
             _kpis[0].Value = ch.CurrentTemp.ToString("0.0");
             _kpis[0].Unit = "℃";
             _kpis[0].Accent = stateColor;
-            _kpis[0].Subtitle = ch.TargetTemp > 0 ? "设定 " + ch.TargetTemp.ToString("0.0") + "℃ ±" + d.Tolerance.ToString("0.0") : (ch.State == ChannelState.Ready ? "已上料，等待启动" : "等待启动");
+            _kpis[0].Subtitle = ch.TargetTemp > 0 ? Localization.T("设定 ", "Set ") + ch.TargetTemp.ToString("0.0") + "℃ ±" + d.Tolerance.ToString("0.0") : (ch.State == ChannelState.Ready ? Localization.T("已上料，等待启动", "Loaded, ready to start") : Localization.T("等待启动", "Waiting to start"));
 
             var hasSample = d.SampleCount > 0;
             _kpis[1].Value = hasSample ? d.MaxTemp.ToString("0.0") : "--";
             _kpis[1].Unit = "℃";
-            _kpis[1].Subtitle = "工艺上限 " + d.UpperLimit.ToString("0.0") + "℃";
+            _kpis[1].Subtitle = Localization.T("工艺上限 ", "Process limit ") + d.UpperLimit.ToString("0.0") + "℃";
             _kpis[2].Value = hasSample ? d.MinTemp.ToString("0.0") : "--";
             _kpis[2].Unit = "℃";
-            _kpis[2].Subtitle = "硬超温保护 " + d.HardLimit.ToString("0.0") + "℃";
+            _kpis[2].Subtitle = Localization.T("硬超温保护 ", "Hard over-temp ") + d.HardLimit.ToString("0.0") + "℃";
             _kpis[3].Value = hasSample ? d.AvgTemp.ToString("0.0") : "--";
             _kpis[3].Unit = "℃";
-            _kpis[3].Subtitle = "采样 " + d.SampleCount + " 点";
+            _kpis[3].Subtitle = Localization.T("采样 ", "Samples ") + d.SampleCount;
 
             _kpis[4].Value = FormatDuration(ch.ElapsedSeconds);
             _kpis[4].Unit = string.Empty;
-            _kpis[4].Subtitle = ch.DurationSeconds > 0 ? "总时长 " + FormatDuration(ch.DurationSeconds) : "尚未开始";
+            _kpis[4].Subtitle = ch.DurationSeconds > 0 ? Localization.T("总时长 ", "Total ") + FormatDuration(ch.DurationSeconds) : Localization.T("尚未开始", "Not started");
             _kpis[5].Value = ch.Progress.ToString("0.0");
             _kpis[5].Unit = "%";
             _kpis[5].Subtitle = ch.StepCount > 0
-                ? "步骤 " + (Math.Min(ch.StepIndex, ch.StepCount - 1) + 1) + "/" + ch.StepCount + " " + ch.StepName
-                : (string.IsNullOrEmpty(ch.Message) ? "—" : ch.Message);
+                ? Localization.T("步骤 ", "Step ") + (Math.Min(ch.StepIndex, ch.StepCount - 1) + 1) + "/" + ch.StepCount + " " + ch.StepName
+                : (string.IsNullOrEmpty(ch.Message) ? "—" : Localization.Tr(ch.Message));
 
             _chart.SetData(d);
 
             var items = new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("产品条码", string.IsNullOrEmpty(ch.Sn) ? "—" : ch.Sn),
-                new KeyValuePair<string, string>("位置", ch.Name + " · " + ch.Cabinet + " · " + d.SlotText),
-                new KeyValuePair<string, string>("当前状态", ch.StateText + (string.IsNullOrEmpty(ch.LitText) ? string.Empty : " · " + ch.LitText) + (string.IsNullOrEmpty(ch.Message) ? string.Empty : " · " + ch.Message)),
+                new KeyValuePair<string, string>("位置", ch.Name + " · " + Localization.Tr(ch.Cabinet) + " · " + d.SlotText),
+                new KeyValuePair<string, string>("当前状态", Localization.Tr(ch.StateText) + (string.IsNullOrEmpty(ch.LitText) ? string.Empty : " · " + Localization.Tr(ch.LitText)) + (string.IsNullOrEmpty(ch.Message) ? string.Empty : " · " + Localization.Tr(ch.Message))),
                 new KeyValuePair<string, string>("配方 / 机型", (string.IsNullOrEmpty(ch.RecipeName) ? "—" : ch.RecipeName) + " / " + (string.IsNullOrEmpty(ch.Model) ? "—" : ch.Model)),
                 new KeyValuePair<string, string>("MES 工单", string.IsNullOrEmpty(ch.WorkOrder) ? "—" : ch.WorkOrder),
                 new KeyValuePair<string, string>("操作员", string.IsNullOrEmpty(d.Operator) ? "—" : d.Operator),
                 new KeyValuePair<string, string>("开始时间", d.StartTime.HasValue ? d.StartTime.Value.ToString("yyyy-MM-dd HH:mm:ss") : "—"),
                 new KeyValuePair<string, string>("当前步骤", ch.StepCount > 0 ? "(" + (Math.Min(ch.StepIndex, ch.StepCount - 1) + 1) + "/" + ch.StepCount + ") " + ch.StepName : "—"),
-                new KeyValuePair<string, string>("温度设定", ch.TargetTemp > 0 ? "SV " + ch.TargetTemp.ToString("0.0") + "℃ · 允许 ±" + d.Tolerance.ToString("0.0") + "℃" : "—"),
+                new KeyValuePair<string, string>("温度设定", ch.TargetTemp > 0 ? "SV " + ch.TargetTemp.ToString("0.0") + "℃" + Localization.T(" · 允许 ±", " · Tolerance ±") + d.Tolerance.ToString("0.0") + "℃" : "—"),
                 new KeyValuePair<string, string>("工艺上限 / 硬限", d.UpperLimit.ToString("0.0") + "℃ / " + d.HardLimit.ToString("0.0") + "℃"),
-                new KeyValuePair<string, string>("电参数", "设定 " + d.SetVoltage.ToString("0.0") + "V/" + d.SetCurrent.ToString("0.00") + "A · 实测 "
+                new KeyValuePair<string, string>("电参数", Localization.T("设定 ", "Set ") + d.SetVoltage.ToString("0.0") + "V/" + d.SetCurrent.ToString("0.00") + "A" + Localization.T(" · 实测 ", " · Measured ")
                     + (ch.HasMeasuredVoltage ? ch.MeasuredVoltage.ToString("0.00") + "V" : "—") + "/" + (ch.HasMeasuredCurrent ? ch.MeasuredCurrent.ToString("0.000") + "A" : "—")
-                    + " · 拉载 " + (d.LoadOn ? "开" : "关"))
+                    + Localization.T(" · 拉载 ", " · Load ") + (d.LoadOn ? Localization.T("开", "On") : Localization.T("关", "Off")))
             };
             _info.SetItems(items);
 
@@ -184,7 +195,7 @@ namespace XXT.UI.Dialogs
                 _stepSignature = stepSig;
                 _gridSteps.DataSource = new BindingList<ChannelStepInfo>(new List<ChannelStepInfo>(d.Steps));
             }
-            uILabel5.Text = d.Steps.Count == 0 ? "工艺步骤" : "工艺步骤 · " + d.Steps.Count;
+            uILabel5.Text = d.Steps.Count == 0 ? Localization.T("工艺步骤", "Process Steps") : Localization.T("工艺步骤 · ", "Process Steps · ") + d.Steps.Count;
 
             // 历史测试记录
             var rows = d.Records.Select(r => new RecordRow
@@ -199,7 +210,7 @@ namespace XXT.UI.Dialogs
                 _recordSignature = recordSig;
                 _gridRecords.DataSource = new BindingList<RecordRow>(rows);
             }
-            uILabel6.Text = rows.Count == 0 ? "历史测试记录" : "历史测试记录 · " + rows.Count;
+            uILabel6.Text = rows.Count == 0 ? Localization.T("历史测试记录", "Test Records") : Localization.T("历史测试记录 · ", "Test Records · ") + rows.Count;
 
             // CAN 产品回读数据
             var canRows = d.CanSignals == null
@@ -219,7 +230,7 @@ namespace XXT.UI.Dialogs
                 _gridCan.DataSource = new BindingList<CanRow>(canRows);
             }
             _lblCanSummary.Text = (string.IsNullOrEmpty(d.CanStatusText) ? "CAN" : d.CanStatusText)
-                                  + (canRows.Count == 0 ? string.Empty : " · " + canRows.Count + " 个信号");
+                                  + (canRows.Count == 0 ? string.Empty : " · " + canRows.Count + Localization.T(" 个信号", " signals"));
         }
 
         public sealed class CanRow
@@ -278,8 +289,8 @@ namespace XXT.UI.Dialogs
                     var y = i * rowH + 2;
                     if (y + rowH > Height + 1) break;
                     if (i > 0) g.DrawLine(line, 0, y, Width, y);
-                    g.DrawString(_items[i].Key, keyFont, keyBrush, new RectangleF(0, y + 1, 86, rowH - 2), trimKey);
-                    g.DrawString(_items[i].Value ?? "—", valFont, valBrush, new RectangleF(88, y + 1, Width - 88, rowH - 2), trimVal);
+                    g.DrawString(Localization.T(_items[i].Key), keyFont, keyBrush, new RectangleF(0, y + 1, 104, rowH - 2), trimKey);
+                    g.DrawString(Localization.Tr(_items[i].Value ?? "—"), valFont, valBrush, new RectangleF(108, y + 1, Width - 108, rowH - 2), trimVal);
                 }
             }
         }
@@ -325,7 +336,7 @@ namespace XXT.UI.Dialogs
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("暂无温度采样数据", font, brush, plot, sf);
+                    g.DrawString(Localization.T("暂无温度采样数据", "No temperature samples"), font, brush, plot, sf);
                 }
                 return;
             }
@@ -409,7 +420,7 @@ namespace XXT.UI.Dialogs
                 {
                     g.DrawLine(pen, plot.Left + 1, hardY, plot.Right - 1, hardY);
                 }
-                DrawTag(g, "硬限 " + hardLimit.ToString("0.0") + "℃", Theme.Danger, plot.Right - 96, hardY - 16, plot);
+                DrawTag(g, Localization.T("硬限 ", "Hard limit ") + hardLimit.ToString("0.0") + "℃", Theme.Danger, plot.Right - 96, hardY - 16, plot);
             }
 
             // 设定温度线
@@ -418,7 +429,7 @@ namespace XXT.UI.Dialogs
             {
                 g.DrawLine(pen, plot.Left + 1, targetY, plot.Right - 1, targetY);
             }
-            DrawTag(g, "设定 " + target.ToString("0.0") + "℃", Theme.Cyan, plot.Left + 6, targetY - 16, plot);
+            DrawTag(g, Localization.T("设定 ", "Set ") + target.ToString("0.0") + "℃", Theme.Cyan, plot.Left + 6, targetY - 16, plot);
 
             // 实测曲线
             var n = points.Count;

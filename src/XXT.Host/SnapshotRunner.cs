@@ -454,6 +454,120 @@ namespace XXT.Host
                     log.Add("ERR 25_dashboard_paused  " + ex.Message);
                 }
 
+                // 26. 产能统计页（记录查询/导出独立页面）
+                try
+                {
+                    main.SelectPage("capacity");
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(180);
+                    System.Windows.Forms.Application.DoEvents();
+                    Capture(main, Path.Combine(outDir, "26_capacity_page.png"), log);
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 26_capacity_page  " + ex.Message);
+                }
+
+                // 27. 通道数量多（1 库位 4×8=32 路）：保持最小可读卡片尺寸并出现滚动条
+                try
+                {
+                    services.Settings.Set("CabinetCount", "1");
+                    services.Settings.Set("SlotRows", "4");
+                    services.Settings.Set("SlotCols", "8");
+                    services.Engine.ReloadLayout();
+                    services.Engine.PreloadDemo();
+                    for (var i = 0; i < 3; i++)
+                    {
+                        services.Engine.TickOnce();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(40);
+                    }
+                    main.SelectPage("dashboard");
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(180);
+                    System.Windows.Forms.Application.DoEvents();
+                    Capture(main, Path.Combine(outDir, "27_dashboard_layout_4x8.png"), log);
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 27_dashboard_layout_4x8  " + ex.Message);
+                }
+
+                // 28. 英文界面：切换语言后主界面与导航
+                try
+                {
+                    services.Settings.Set("CabinetCount", "2");
+                    services.Settings.Set("SlotRows", "2");
+                    services.Settings.Set("SlotCols", "2");
+                    services.Engine.ReloadLayout();
+                    services.Engine.PreloadDemo();
+                    for (var i = 0; i < 3; i++)
+                    {
+                        services.Engine.TickOnce();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(40);
+                    }
+                    main.SelectPage("dashboard");
+                    System.Windows.Forms.Application.DoEvents();
+                    main.SetLanguage("en");
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(200);
+                    System.Windows.Forms.Application.DoEvents();
+                    Capture(main, Path.Combine(outDir, "28_dashboard_en.png"), log);
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 28_dashboard_en  " + ex.Message);
+                }
+
+                // 29-32. 英文界面：登录页、配方编辑、产品详情、扫码窗口
+                try
+                {
+                    using (var enLogin = new LoginForm(services.Auth, services.Settings))
+                    {
+                        enLogin.StartPosition = FormStartPosition.Manual;
+                        enLogin.Location = new Point(60, 60);
+                        enLogin.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(100);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(enLogin, Path.Combine(outDir, "29_login_en.png"), log);
+                        enLogin.Hide();
+                    }
+                    var enRecipe = services.Recipes.GetAll(true).FirstOrDefault(r => (r.Name ?? string.Empty).Contains("HUD"));
+                    using (var enRecipeDlg = new RecipeEditDialog(services, enRecipe))
+                    {
+                        enRecipeDlg.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(120);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(enRecipeDlg, Path.Combine(outDir, "30_dialog_recipe_en.png"), log);
+                        enRecipeDlg.Close();
+                    }
+                    using (var enDetail = new ProductDetailDialog(services, 0))
+                    {
+                        enDetail.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(120);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(enDetail, Path.Combine(outDir, "31_dialog_product_en.png"), log);
+                        enDetail.Close();
+                    }
+                    using (var enScan = new ScanDialog(services, "admin"))
+                    {
+                        enScan.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(120);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(enScan, Path.Combine(outDir, "32_dialog_scan_en.png"), log);
+                        enScan.Close();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 29-32 en dialogs  " + ex.Message);
+                }
+
                 main.SuppressCloseConfirm = true;
                 main.Close();
                 login.Close();

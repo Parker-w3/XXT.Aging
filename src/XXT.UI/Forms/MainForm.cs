@@ -59,15 +59,13 @@ namespace XXT.UI.Forms
             _services = services;
             _user = user;
             DoubleBuffered = true;
-            Text = _services.Settings.SystemName;
-            _lblBrand.Text = _services.Settings.SystemName;
-            _lblStation.Text = _services.Settings.StationName;
-            _lblUser.Text = _user.DisplayName + " · " + _user.UserName + "（" + DisplayNames.Of(_user.Role) + "）";
-            _chipStatus.Text = "初始化中";
+            Localization.Language = _services.Settings.Get("Language", "zh");
             _chipStatus.DotColor = Theme.Primary;
 
             DefinePages();
             BuildMenuTabs();
+            ApplyLanguageChrome();
+            _chipStatus.Text = Localization.T("初始化中");
             _services.Engine.SnapshotUpdated += OnEngineSnapshot;
         }
 
@@ -75,6 +73,7 @@ namespace XXT.UI.Forms
         {
             // 标题栏整行（除窗口按钮/注销按钮外）通过 WM_NCHITTEST 返回 HTCAPTION，交给系统原生拖动与双击
             _btnLogout.Click += OnLogoutClicked;
+            _btnLang.Click += delegate { ToggleLanguage(); };
             _btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
             _btnMax.Click += delegate { ToggleMaximize(); };
             _btnClose.Click += OnCloseClick;
@@ -201,7 +200,7 @@ namespace XXT.UI.Forms
         /// <summary>标题栏上的可点击按钮（最小化/最大化/关闭/注销）保持原有客户区点击，不当作标题栏拖动。</summary>
         private bool IsOverTitleBarButton(Point clientPoint)
         {
-            var buttons = new Control[] { _btnMin, _btnMax, _btnClose, _btnLogout };
+            var buttons = new Control[] { _btnMin, _btnMax, _btnClose, _btnLogout, _btnLang };
             for (var i = 0; i < buttons.Length; i++)
             {
                 var btn = buttons[i];
@@ -249,6 +248,7 @@ namespace XXT.UI.Forms
             AddPage("dashboard", "运行监控", "\uE80F", UserRole.Operator);
             AddPage("recipes", "配方管理", "\uE8A5", UserRole.Engineer);
             AddPage("devices", "设备管理", "\uE90F", UserRole.Engineer);
+            AddPage("capacity", "产能统计", "\uE9D9", UserRole.Operator);
             AddPage("reports", "数据报表", "\uE7C3", UserRole.Operator);
             AddPage("alarms", "报警记录", "\uE7BA", UserRole.Operator);
             AddPage("debug", "设备调试", "\uE945", UserRole.Operator);
@@ -276,12 +276,63 @@ namespace XXT.UI.Forms
             const int userWidth = 196;
             _lblUser.SetBounds(w - 132 - 8 - userWidth, 0, userWidth, h);
             _btnLogout.SetBounds(_lblUser.Left - 52, 5, 46, 24);
+            _btnLang.SetBounds(_btnLogout.Left - 50, 5, 44, 24);
             const int clockWidth = 150;
-            _lblClock.SetBounds(_btnLogout.Left - 8 - clockWidth, 0, clockWidth, h);
+            _lblClock.SetBounds(_btnLang.Left - 8 - clockWidth, 0, clockWidth, h);
             _chipStatus.SetBounds(_lblClock.Left - 8 - 112, 6, 112, 22);
 
             _lblBrand.SetBounds(12, 0, 240, h);
             _lblStation.SetBounds(250, 0, Math.Max(60, _chipStatus.Left - 262), h);
+        }
+
+        // ---------------- 中英文切换 ----------------
+
+        /// <summary>供自动化/设置使用：切换到指定语言（"zh"/"en"）。</summary>
+        public void SetLanguage(string lang)
+        {
+            var target = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "zh";
+            if ((Localization.Language == "en") == (target == "en")) return;
+            ToggleLanguage();
+        }
+
+        private void ToggleLanguage()
+        {
+            var lang = Localization.IsEnglish ? "zh" : "en";
+            try { _services.Settings.Set("Language", lang); } catch { }
+            Localization.Language = lang;
+            ApplyLanguageChrome();
+            var current = _currentKey ?? "dashboard";
+            var old = new List<UserControl>(_pages.Values);
+            _pages.Clear();
+            foreach (var p in old)
+            {
+                try { _pageHost.Controls.Remove(p); p.Dispose(); } catch { }
+            }
+            SelectPage(current);
+        }
+
+        private void ApplyLanguageChrome()
+        {
+            Text = Localization.T(_services.Settings.SystemName);
+            _lblBrand.Text = Localization.T(_services.Settings.SystemName);
+            _lblStation.Text = Localization.T(_services.Settings.StationName);
+            _lblUser.Text = _user.DisplayName + " · " + _user.UserName + (Localization.IsEnglish ? " (" : "（") + DisplayNames.Of(_user.Role) + (Localization.IsEnglish ? ")" : "）");
+            _btnLogout.Text = Localization.T("注销");
+            _btnLang.Text = Localization.IsEnglish ? "中文" : "EN";
+            try
+            {
+                var snap = _services == null ? null : _services.Engine.CurrentSnapshot();
+                if (snap != null) _chipStatus.Text = snap.Simulation ? Localization.T("模拟运行中") : Localization.T("设备运行中");
+            }
+            catch { }
+            foreach (var key in _navOrder)
+            {
+                MenuTab tab;
+                if (!_tabs.TryGetValue(key, out tab)) continue;
+                tab.Text = Localization.T(_metas[key].Title);
+            }
+            LayoutTitleBar();
+            LayoutMenuBar();
         }
 
         // ---------------- 顶部菜单栏 ----------------
@@ -291,6 +342,7 @@ namespace XXT.UI.Forms
             _tabs["dashboard"] = tabDashboard;
             _tabs["recipes"] = tabRecipes;
             _tabs["devices"] = tabDevices;
+            _tabs["capacity"] = tabCapacity;
             _tabs["reports"] = tabReports;
             _tabs["alarms"] = tabAlarms;
             _tabs["debug"] = tabDebug;
@@ -300,6 +352,7 @@ namespace XXT.UI.Forms
             {
                 MenuTab tab;
                 if (!_tabs.TryGetValue(key, out tab)) continue;
+                tab.Text = Localization.T(_metas[key].Title);
                 var allowed = _user.Role >= _metas[key].MinRole;
                 tab.Visible = allowed;
                 if (!allowed) continue;
@@ -389,7 +442,7 @@ namespace XXT.UI.Forms
                 {
                     if (IsDisposed) return;
                     _chipStatus.DotColor = snapshot.Simulation ? Theme.Success : Theme.Primary;
-                    _chipStatus.Text = snapshot.Simulation ? "模拟运行中" : "设备运行中";
+                    _chipStatus.Text = snapshot.Simulation ? Localization.T("模拟运行中") : Localization.T("设备运行中");
                 }));
             }
             catch { }
@@ -402,7 +455,7 @@ namespace XXT.UI.Forms
             if (!_metas.TryGetValue(key, out meta)) return;
             if (_user.Role < meta.MinRole)
             {
-                Ui.Info(this, "当前账号权限不足，无法访问「" + meta.Title + "」。");
+                Ui.Info(this, "当前账号权限不足，无法访问「" + Localization.T(meta.Title) + "」。");
                 return;
             }
 
@@ -443,6 +496,17 @@ namespace XXT.UI.Forms
                 case "dashboard": return new DashboardPage(_services, _user);
                 case "recipes": return new RecipePage(_services, _user);
                 case "devices": return new DevicePage(_services, _user);
+                case "capacity":
+                    {
+                        var capacityPage = new CapacityPage(_services);
+                        capacityPage.OpenCsvRequested += delegate(string path, string sn)
+                        {
+                            SelectPage("reports");
+                            var reportPage = GetLoadedPage("reports") as ReportPage;
+                            if (reportPage != null) reportPage.LoadCsvFile(path);
+                        };
+                        return capacityPage;
+                    }
                 case "reports": return new ReportPage(_services);
                 case "alarms": return new AlarmPage(_services, _user);
                 case "debug": return new DebugPage(_services, _user);

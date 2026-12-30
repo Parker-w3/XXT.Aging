@@ -61,7 +61,7 @@ namespace XXT.Application
         }
 
         /// <summary>单次采样越限检查（FailFast，按当前步骤限值）：返回 null 表示正常，否则返回不良原因。</summary>
-        public static string CheckSample(RecipeStep step, double temp, double humidity, double voltage, double current, bool hasTemp, bool hasHum, bool hasV, bool hasI)
+        public static string CheckSample(RecipeStep step, double temp, double humidity, double voltage, double current, bool hasTemp, bool hasHum, bool hasV, bool hasI, double overTolerance = 0)
         {
             if (step == null) return null;
             var inv = CultureInfo.InvariantCulture;
@@ -69,6 +69,12 @@ namespace XXT.Application
             {
                 if (step.MinTemp > 0 && temp < step.MinTemp) return "温度 " + temp.ToString("0.0", inv) + "℃ 低于下限 " + step.MinTemp.ToString("0.0", inv) + "℃";
                 if (step.MaxTemp > 0 && temp > step.MaxTemp) return "温度 " + temp.ToString("0.0", inv) + "℃ 超过上限 " + step.MaxTemp.ToString("0.0", inv) + "℃";
+                // 未单独设置步骤温度上限时，按「步骤设定温度 + 配方温度公差」判超温
+                if (step.MaxTemp <= 0 && overTolerance > 0)
+                {
+                    var over = step.SetTemperature + overTolerance;
+                    if (temp > over + 0.01) return "温度 " + temp.ToString("0.0", inv) + "℃ 超过上限 " + over.ToString("0.0", inv) + "℃（设定 " + step.SetTemperature.ToString("0.0", inv) + "℃ + 公差 " + overTolerance.ToString("0.0", inv) + "℃）";
+                }
             }
             if (hasHum && step.SetHumidity > 0)
             {

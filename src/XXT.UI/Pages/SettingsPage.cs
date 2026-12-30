@@ -21,6 +21,7 @@ namespace XXT.UI.Pages
         public SettingsPage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -51,9 +52,9 @@ namespace XXT.UI.Pages
             var rows = _cmbRows == null ? 2 : _cmbRows.SelectedIndex + 1;
             var cols = _cmbCols == null ? 2 : _cmbCols.SelectedIndex + 1;
             var total = cabinets * rows * cols;
-            _lblLayoutPreview.Text = total > 64
+            _lblLayoutPreview.Text = Localization.Tr(total > 64
                 ? "共 " + total + " 个通道（超过上限 64）"
-                : "共 " + total + " 个通道";
+                : "共 " + total + " 个通道");
             _lblLayoutPreview.ForeColor = total > 64 ? Theme.Danger : Theme.Primary;
         }
 
@@ -280,7 +281,7 @@ namespace XXT.UI.Pages
             _txtSecret.Text = settings.Get("MesAppSecret", string.Empty);
             _txtFactory.Text = settings.Get("MesFactory", "F01");
             _txtMesStation.Text = settings.Get("MesStation", "AGING-01");
-            _lblMesResult.Text = "尚未测试";
+            _lblMesResult.Text = Localization.T("尚未测试", "Not Tested");
             _lblMesResult.ForeColor = Theme.Muted;
             _swMesScan.Active = settings.GetBool("MesCheckOnScan", true);
             _swMesStart.Active = settings.GetBool("MesCheckOnStart", false);
@@ -297,7 +298,7 @@ namespace XXT.UI.Pages
         {
             using (var dlg = new FolderBrowserDialog())
             {
-                dlg.Description = "选择产品数据 CSV 保存目录";
+                dlg.Description = Localization.T("选择产品数据 CSV 保存目录", "Select product CSV folder");
                 dlg.ShowNewFolderButton = true;
                 var current = _txtCsvDir == null ? string.Empty : (_txtCsvDir.Text ?? string.Empty).Trim();
                 try
@@ -413,7 +414,7 @@ namespace XXT.UI.Pages
             if (!SaveSettings(true)) return;
             string message;
             var ok = _services.Mes.TestConnection(out message);
-            _lblMesResult.Text = message;
+            _lblMesResult.Text = Localization.Tr(message);
             _lblMesResult.ForeColor = ok ? Theme.Success : Theme.Danger;
         }
 

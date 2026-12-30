@@ -134,7 +134,26 @@ namespace XXT.Application
         public static string DescribeFlow(bool enabled, bool checkOnScan, bool checkOnStart, bool checkPrev, bool checkUser,
             bool fetchWorkOrder, bool uploadData, bool passStation, bool uploadFile, bool blockOnError)
         {
-            if (!enabled) return "MES 未启用：扫码上料、启动测试、测试完成均不会与 MES 通讯。";
+            if (!enabled) return Localization.T("MES 未启用：扫码上料、启动测试、测试完成均不会与 MES 通讯。", "MES disabled: scan load, start test and test completion will not communicate with MES.");
+            if (Localization.IsEnglish)
+            {
+                var eScanParts = new List<string> { "CheckSn" };
+                if (checkPrev) eScanParts.Add("Previous Process");
+                if (checkUser) eScanParts.Add("Operator Qualify");
+                if (fetchWorkOrder) eScanParts.Add("Work Order");
+                var eScan = "1. Scan Load: " + (checkOnScan ? string.Join(" + ", eScanParts.ToArray()) + "; block load on failure" : "Off (no MES call)");
+                var eStart = "2. Start Test: " + (checkOnStart
+                    ? "recheck before every start (including scanned products)"
+                    : "scanned products reuse check result and work order; unchecked products are checked before start");
+                var eFinishParts = new List<string>();
+                if (uploadData) eFinishParts.Add("Upload Test Data");
+                if (passStation) eFinishParts.Add("Pass Station");
+                if (uploadFile) eFinishParts.Add("Upload File (CSV preferred)");
+                var eFinish = "3. Test Complete: " + (eFinishParts.Count == 0 ? "no report to MES" : string.Join(" -> ", eFinishParts.ToArray()));
+                var ePolicy = "4. Failure Policy: " + (blockOnError ? "block on communication error" : "allow on communication error, log/alarm") +
+                              "; business check failure always blocks (scan/start); upload failure does not affect local records";
+                return string.Join("\n", new[] { eScan, eStart, eFinish, ePolicy });
+            }
             var scanParts = new List<string> { "CheckSn" };
             if (checkPrev) scanParts.Add("前工序");
             if (checkUser) scanParts.Add("人员资质");

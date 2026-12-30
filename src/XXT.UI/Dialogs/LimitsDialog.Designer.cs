@@ -27,7 +27,6 @@ namespace XXT.UI.Dialogs
         private UITextBox _txtHMax;
         private UILabel lblLit;
         private UISwitch _swLit;
-        private UILabel lblHint;
         private UIButton _btnCancel;
         private UIButton _btnOk;
 
@@ -54,7 +53,6 @@ namespace XXT.UI.Dialogs
             this._txtHMax = new UITextBox();
             this.lblLit = new UILabel();
             this._swLit = new UISwitch();
-            this.lblHint = new UILabel();
             this._btnCancel = new UIButton();
             this._btnOk = new UIButton();
             this.SuspendLayout();
@@ -111,16 +109,6 @@ namespace XXT.UI.Dialogs
             this._swLit.ActiveColor = System.Drawing.Color.FromArgb(30, 90, 134);
             this._swLit.InActiveColor = System.Drawing.Color.FromArgb(176, 186, 196);
             this._swLit.StyleCustomMode = true;
-
-            this.lblHint.Name = "lblHint";
-            this.lblHint.Text = "0 或留空 = 本步不判定该项；任意一项越限立即判不良（仅本步生效）。";
-            this.lblHint.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.0F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
-            this.lblHint.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
-            this.lblHint.BackColor = System.Drawing.Color.White;
-            this.lblHint.AutoSize = false;
-            this.lblHint.Location = new System.Drawing.Point(22, 342);
-            this.lblHint.Size = new System.Drawing.Size(356, 18);
-            this.lblHint.StyleCustomMode = true;
             this._btnCancel.Name = "_btnCancel";
             this._btnCancel.Text = "取消";
             this._btnCancel.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
@@ -160,7 +148,6 @@ namespace XXT.UI.Dialogs
             this.Controls.Add(this.lblHMin); this.Controls.Add(this._txtHMin);
             this.Controls.Add(this.lblHMax); this.Controls.Add(this._txtHMax);
             this.Controls.Add(this.lblLit); this.Controls.Add(this._swLit);
-            this.Controls.Add(this.lblHint);
             this.Controls.Add(this._btnCancel); this.Controls.Add(this._btnOk);
             this.ResumeLayout(false);
             this.PerformLayout();

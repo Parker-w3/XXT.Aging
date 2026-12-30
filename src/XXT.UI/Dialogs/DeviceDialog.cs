@@ -23,7 +23,7 @@ namespace XXT.UI.Dialogs
             public string ShortRemark;
             public override string ToString()
             {
-                return string.IsNullOrEmpty(ShortRemark) ? Value : Value + " — " + ShortRemark;
+                return string.IsNullOrEmpty(ShortRemark) ? Value : Value + " — " + XXT.Domain.Localization.Tr(ShortRemark);
             }
         }
 
@@ -173,6 +173,7 @@ namespace XXT.UI.Dialogs
         public DeviceEditDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -235,7 +236,7 @@ namespace XXT.UI.Dialogs
         private void LoadData()
         {
             _loading = true;
-            Text = _existing == null ? "新增设备" : "编辑设备";
+            Text = _existing == null ? Localization.T("新增设备", "Add Device") : Localization.T("编辑设备", "Edit Device");
             uILabel1.Text = Text;
             if (_existing == null)
             {
@@ -279,14 +280,14 @@ namespace XXT.UI.Dialogs
             var driver = DriverValueAt(_cmbDriver.SelectedIndex);
             DriverHelp help = null;
             if (!string.IsNullOrEmpty(driver)) DriverHelps.TryGetValue(driver, out help);
-            _txtAddress.Watermark = help != null && !string.IsNullOrEmpty(help.AddressHint) ? help.AddressHint : "按设备手册填写";
+            _txtAddress.Watermark = help != null && !string.IsNullOrEmpty(help.AddressHint) ? Localization.Tr(help.AddressHint) : Localization.T("按设备手册填写", "Fill per device manual");
             _paramsHint = help != null && !string.IsNullOrEmpty(help.ParamsHint) ? help.ParamsHint : "JSON，可留空";
             var hasExample = !string.IsNullOrEmpty(_paramsHint) && _paramsHint != "可留空";
             _btnExample.Visible = hasExample;
-            _driverTip.SetToolTip(_cmbDriver, help != null ? help.Detail : "选择驱动类型");
-            _driverTip.SetToolTip(_txtAddress, help != null ? "地址：" + help.AddressHint : string.Empty);
-            _driverTip.SetToolTip(_txtParameters, hasExample ? "示例：" + _paramsHint : "可留空");
-            _driverTip.SetToolTip(_btnExample, hasExample ? "填入参数示例：" + _paramsHint : string.Empty);
+            _driverTip.SetToolTip(_cmbDriver, help != null ? Localization.Tr(help.Detail) : Localization.T("选择驱动类型", "Select driver type"));
+            _driverTip.SetToolTip(_txtAddress, help != null ? Localization.T("地址：", "Address: ") + Localization.Tr(help.AddressHint) : string.Empty);
+            _driverTip.SetToolTip(_txtParameters, hasExample ? Localization.T("示例：", "Example: ") + _paramsHint : Localization.T("可留空", "Optional"));
+            _driverTip.SetToolTip(_btnExample, hasExample ? Localization.T("填入参数示例：", "Fill parameter example: ") + _paramsHint : string.Empty);
         }
 
         private void ApplyParameterExample()

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -72,7 +72,7 @@ namespace XXT.UI.Pages
             using (var titleFont = Theme.Font(9.2f, FontStyle.Bold))
             using (var titleBrush = new SolidBrush(Theme.Text))
             {
-                g.DrawString("设备详情", titleFont, titleBrush, 14, 11);
+                g.DrawString(Localization.T("设备详情", "Device Details"), titleFont, titleBrush, 14, 11);
             }
 
             if (_config == null)
@@ -81,7 +81,7 @@ namespace XXT.UI.Pages
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("请在左侧选择一台设备查看详情", font, brush, new RectangleF(0, 50, w, h - 70), sf);
+                    g.DrawString(Localization.T("请在左侧选择一台设备查看详情", "Select a device on the left to view details"), font, brush, new RectangleF(0, 50, w, h - 70), sf);
                 }
                 return;
             }
@@ -128,9 +128,9 @@ namespace XXT.UI.Pages
             using (var font = Theme.Font(8.6f))
             using (var muted = new SolidBrush(Theme.Muted))
             {
-                g.DrawString("类型  " + DisplayNames.Of(_config.Category) + " · " + _config.DriverType, font, muted, 14, 70);
-                g.DrawString("地址  " + (string.IsNullOrEmpty(_config.Address) ? "—" : _config.Address), font, muted, 14, 89);
-                g.DrawString("说明  " + (string.IsNullOrEmpty(_config.Remark) ? "—" : _config.Remark), font, muted, 14, 108);
+                g.DrawString(Localization.T("类型  ", "Type  ") + DisplayNames.Of(_config.Category) + " · " + _config.DriverType, font, muted, 14, 70);
+                g.DrawString(Localization.T("地址  ", "Address  ") + (string.IsNullOrEmpty(_config.Address) ? "—" : _config.Address), font, muted, 14, 89);
+                g.DrawString(Localization.T("说明  ", "Note  ") + (string.IsNullOrEmpty(_config.Remark) ? "—" : _config.Remark), font, muted, 14, 108);
             }
 
             using (var pen = new Pen(Theme.Border))
@@ -140,7 +140,7 @@ namespace XXT.UI.Pages
             using (var titleFont = Theme.Font(9f, FontStyle.Bold))
             using (var titleBrush = new SolidBrush(Theme.Text))
             {
-                g.DrawString("实时指标", titleFont, titleBrush, 14, 139);
+                g.DrawString(Localization.T("实时指标", "Live Metrics"), titleFont, titleBrush, 14, 139);
             }
 
             if (_metrics.Count == 0)
@@ -148,7 +148,7 @@ namespace XXT.UI.Pages
                 using (var font = Theme.Font(8.8f))
                 using (var brush = new SolidBrush(Theme.LightText))
                 {
-                    g.DrawString("暂无指标数据", font, brush, 14, 166);
+                    g.DrawString(Localization.T("暂无指标数据", "No metrics"), font, brush, 14, 166);
                 }
                 return;
             }
@@ -185,6 +185,7 @@ namespace XXT.UI.Pages
         public DevicePage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -261,7 +262,7 @@ namespace XXT.UI.Pages
             }
             _rows = new BindingList<DeviceRow>(rows);
             _grid.DataSource = _rows;
-            _lblCount.Text = "共 " + rows.Count + " 台设备，在线 " + _services.DeviceManager.OnlineCount + " 台";
+            _lblCount.Text = Localization.Tr("共 " + rows.Count + " 台设备，在线 " + _services.DeviceManager.OnlineCount + " 台");
             RestoreSelection();
         }
 
@@ -269,10 +270,10 @@ namespace XXT.UI.Pages
         {
             switch (state)
             {
-                case DeviceState.Idle: return "待机";
-                case DeviceState.Running: return "运行";
-                case DeviceState.Fault: return "故障";
-                default: return "离线";
+                case DeviceState.Idle: return Localization.T("待机", "Standby");
+                case DeviceState.Running: return Localization.T("运行", "Run");
+                case DeviceState.Fault: return Localization.T("故障", "Fault");
+                default: return Localization.T("离线", "Offline");
             }
         }
 

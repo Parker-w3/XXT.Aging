@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
+using XXT.Domain;
 
 namespace XXT.UI
 {
@@ -56,7 +57,7 @@ namespace XXT.UI
                 using (var brush = new SolidBrush(Theme.LightText))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("添加步骤后自动生成温度曲线", font, brush, new RectangleF(0, 0, w, h), sf);
+                    g.DrawString(Localization.T("添加步骤后自动生成温度曲线", "Temperature curve is generated after adding steps"), font, brush, new RectangleF(0, 0, w, h), sf);
                 }
                 return;
             }
@@ -100,7 +101,7 @@ namespace XXT.UI
                     using (var cb = new SolidBrush(Color.FromArgb(168, 90, 4)))
                     using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                     {
-                        g.DrawString("循环 " + cycle + "/" + loopCount, cf, cb, new RectangleF(x0, 2, x1 - x0, 16), center);
+                        g.DrawString(Localization.T("循环 ", "Cycle ") + cycle + "/" + loopCount, cf, cb, new RectangleF(x0, 2, x1 - x0, 16), center);
                     }
                 }
                 i0 = j + 1;
@@ -171,20 +172,13 @@ namespace XXT.UI
                         {
                             using (var subBrush = new SolidBrush(Color.FromArgb(168, 90, 4)))
                             {
-                                g.DrawString("第" + s.Cycle + "次", xFont, subBrush, new RectangleF(x0, plot.Bottom + 18, xStep, 14), center);
+                                g.DrawString(Localization.T("第" + s.Cycle + "次", "Cycle " + s.Cycle), xFont, subBrush, new RectangleF(x0, plot.Bottom + 18, xStep, 14), center);
                             }
                         }
                     }
                 }
             }
 
-            // 右上角图例
-            using (var lf = Theme.Font(8.0f))
-            using (var lb = new SolidBrush(Color.FromArgb(82, 96, 110)))
-            using (var legendFmt = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
-            {
-                g.DrawString("蓝：普通步骤   橙：循环步骤（展开 " + n + " 步）", lf, lb, new RectangleF(w - 360, 4, 348, 16), legendFmt);
-            }
         }
     }
 }

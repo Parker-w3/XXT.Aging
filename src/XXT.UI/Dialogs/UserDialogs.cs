@@ -15,6 +15,7 @@ namespace XXT.UI.Dialogs
         public UserEditDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
@@ -78,8 +79,8 @@ namespace XXT.UI.Dialogs
         {
             if (_existing == null)
             {
-                Text = "新增用户";
-                uILabel1.Text = "新增用户";
+                Text = Localization.T("新增用户", "Add User");
+                uILabel1.Text = Text;
                 _cmbRole.SelectedIndex = 0;
                 _swEnabled.Active = true;
                 uILabel6.Visible = true;
@@ -87,8 +88,8 @@ namespace XXT.UI.Dialogs
             }
             else
             {
-                Text = "编辑用户";
-                uILabel1.Text = "编辑用户";
+                Text = Localization.T("编辑用户", "Edit User");
+                uILabel1.Text = Text;
                 _txtUserName.Text = _existing.UserName;
                 _txtUserName.ReadOnly = true;
                 _txtDisplayName.Text = _existing.DisplayName;
@@ -127,14 +128,15 @@ namespace XXT.UI.Dialogs
         public PasswordDialog()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             WireEvents();
         }
 
         public PasswordDialog(string targetName) : this()
         {
             _targetName = targetName ?? string.Empty;
-            Text = "重置密码 - " + _targetName;
-            uILabel1.Text = "重置密码 - " + _targetName;
+            Text = Localization.T("重置密码 - ", "Reset Password - ") + _targetName;
+            uILabel1.Text = Text;
         }
 
         public string Password { get; private set; }

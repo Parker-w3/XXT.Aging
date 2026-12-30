@@ -36,6 +36,7 @@ namespace XXT.UI.Pages
         public DashboardPage()
         {
             InitializeComponent();
+            LocalizationUi.Apply(this);
             _cards.AddRange(new[] { statCard1, statCard2, statCard3, statCard4, statCard5 });
             WireEvents();
         }
@@ -116,10 +117,10 @@ namespace XXT.UI.Pages
                 var letter = SettingsService.CabinetLetter(cab);
                 var panel = new CabinetPanel
                 {
-                    Title = "库位 " + letter,
+                    Title = Localization.T("库位", "Cabinet") + " " + letter,
                     SlotRows = rows,
                     SlotCols = cols,
-                    Summary = "运行 0 / " + perCabinet
+                    Summary = Localization.T("运行 ", "Run ") + "0 / " + perCabinet
                 };
                 var slotCards = new ChannelCard[perCabinet];
                 for (var slot = 0; slot < perCabinet; slot++)
@@ -162,7 +163,7 @@ namespace XXT.UI.Pages
 
                 // 库位分页标签
                 var page = cab;
-                var tab = new MenuTab { Key = "cab" + cab, Text = "库位 " + letter, Height = 34, BackColor = Theme.Card };
+                var tab = new MenuTab { Key = "cab" + cab, Text = Localization.T("库位", "Cabinet") + " " + letter, Height = 34, BackColor = Theme.Card };
                 tab.Click += delegate { ShowCabinetPage(page); };
                 _pageTabs.Add(tab);
                 _channelsHeader.Controls.Add(tab);
@@ -271,8 +272,9 @@ namespace XXT.UI.Pages
 
             var recipeLeft = x + 8;
             var recipeRight = pauseX - 12;
-            _lblRecipe.SetBounds(recipeLeft, 13, 38, 20);
-            var comboX = recipeLeft + 40;
+            var recipeLabelW = Localization.IsEnglish ? 52 : 38;
+            _lblRecipe.SetBounds(recipeLeft, 13, recipeLabelW, 20);
+            var comboX = recipeLeft + recipeLabelW + 2;
             var comboW = Math.Max(90, Math.Min(360, recipeRight - comboX));
             _cmbCabinetRecipe.SetBounds(comboX, 7, comboW, 32);
         }
@@ -290,9 +292,9 @@ namespace XXT.UI.Pages
             _btnStopCabinet.Enabled = active > 0;
 
             var resumeMode = active > 0 && running == 0;
-            _btnPauseCabinet.Text = resumeMode ? "继续" : "暂停";
-            _btnStartCabinet.Text = "启动";
-            _btnStopCabinet.Text = "停止";
+            _btnPauseCabinet.Text = Localization.T(resumeMode ? "继续" : "暂停", resumeMode ? "Resume" : "Pause");
+            _btnStartCabinet.Text = Localization.T("启动", "Start");
+            _btnStopCabinet.Text = Localization.T("停止", "Stop");
             if (resumeMode)
             {
                 _btnPauseCabinet.FillColor = System.Drawing.Color.FromArgb(21, 101, 192);
@@ -312,12 +314,13 @@ namespace XXT.UI.Pages
             _btnPauseCabinet.Invalidate();
         }
 
-        /// <summary>每页只显示一个库位，铺满通道区域（不出现滚动条）。</summary>
+        /// <summary>每页只显示一个库位，所有通道在可视区域内均分铺满，任何通道数量都不出现滚动条。</summary>
         private void LayoutCabinets()
         {
             var w = _channelsPanel.ClientSize.Width;
             var h = _channelsPanel.ClientSize.Height;
             if (w <= 0 || h <= 0) return;
+            _channelsPanel.AutoScroll = false;
             for (var i = 0; i < _cabinetPanels.Count; i++)
             {
                 var panel = _cabinetPanels[i];
@@ -385,7 +388,7 @@ namespace XXT.UI.Pages
         {
             var value = _scanBox.Value;
             if (value.Length == 0) { FocusScan(); return; }
-            var operatorName = _user != null ? _user.UserName : "操作员";
+            var operatorName = _user != null ? _user.UserName : Localization.T("操作员", "Operator");
             string message;
             _services.Scan.ScanAuto(value, operatorName, _pageIndex, out message);
             _scanBox.Text = string.Empty;
@@ -400,25 +403,25 @@ namespace XXT.UI.Pages
             var scan = _services.Scan;
             var waiting = scan.WaitingForProduct;
             var ok = scan.LastSuccess;
-            _lblScanStatus.Text = string.IsNullOrEmpty(scan.LastMessage) ? "等待扫码…" : scan.LastMessage;
+            _lblScanStatus.Text = string.IsNullOrEmpty(scan.LastMessage) ? Localization.T("等待扫码…", "Waiting for scan...") : Localization.Tr(scan.LastMessage);
             _lblScanStatus.ForeColor = !ok ? Theme.Danger : (waiting ? Theme.Primary : (scan.LastMessage ?? string.Empty).Contains("成功") ? Theme.Success : Theme.Primary);
             var recipeName = _services.Engine.GetCabinetRecipeName(_pageIndex);
             var letter = SettingsService.CabinetLetter(_pageIndex);
             var target = waiting
-                ? "目标：" + scan.DescribeSlot(scan.PendingIndex) + "（" + (scan.PendingCode ?? string.Empty) + "）"
-                : "当前配方：" + (string.IsNullOrEmpty(recipeName) ? "—" : recipeName);
-            _lblScanTarget.Text = "库位 " + letter + " · " + target;
+                ? Localization.T("目标：", "Target: ") + Localization.Tr(scan.DescribeSlot(scan.PendingIndex)) + " (" + (scan.PendingCode ?? string.Empty) + ")"
+                : Localization.T("当前配方：", "Current recipe: ") + (string.IsNullOrEmpty(recipeName) ? "—" : recipeName);
+            _lblScanTarget.Text = Localization.T("库位 ", "Cabinet ") + letter + " · " + target;
             var logs = scan.Log;
-            if (logs == null || logs.Count == 0) _lblScanLast.Text = "最近扫码：暂无";
+            if (logs == null || logs.Count == 0) _lblScanLast.Text = Localization.T("最近扫码：暂无", "Recent scans: none");
             else
             {
                 var lines = new List<string>();
                 for (var i = 0; i < logs.Count && i < 2; i++)
                 {
                     var l = logs[i];
-                    lines.Add(l.TimeText + "  " + l.Message);
+                    lines.Add(l.TimeText + "  " + Localization.Tr(l.Message));
                 }
-                _lblScanLast.Text = "最近扫码：\n" + string.Join("\n", lines.ToArray());
+                _lblScanLast.Text = Localization.T("最近扫码：\n", "Recent scans:\n") + string.Join("\n", lines.ToArray());
             }
         }
 
@@ -492,10 +495,10 @@ namespace XXT.UI.Pages
             _lastSnapshot = snapshot;
 
             _cards[0].Value = snapshot.RunningCount + " / " + snapshot.Channels.Count;
-            _cards[0].Subtitle = "设备在线 " + snapshot.OnlineDevices + " / " + snapshot.DeviceCount;
+            _cards[0].Subtitle = Localization.T("设备在线 ", "Online ") + snapshot.OnlineDevices + " / " + snapshot.DeviceCount;
 
             _cards[1].Value = snapshot.TotalToday.ToString();
-            _cards[1].Subtitle = "良品 " + snapshot.PassToday + " · 不良 " + snapshot.FailToday;
+            _cards[1].Subtitle = Localization.T("良品 ", "Pass ") + snapshot.PassToday + " · " + Localization.T("不良 ", "Fail ") + snapshot.FailToday;
 
             _cards[2].Value = snapshot.YieldPercent.ToString("0.0");
             _cards[2].Subtitle = string.Empty;
@@ -541,10 +544,10 @@ namespace XXT.UI.Pages
                 _readyByCabinet[p] = ready;
                 _runningByCabinet[p] = running;
                 _pausedByCabinet[p] = paused;
-                var summary = "运行 " + running + " / " + perCabinet;
-                if (paused > 0) summary += " · 暂停 " + paused;
-                if (starting > 0) summary += " · 启动中 " + starting;
-                if (ready > 0) summary += " · 待启动 " + ready;
+                var summary = Localization.T("运行 ", "Run ") + running + " / " + perCabinet;
+                if (paused > 0) summary += " · " + Localization.T("暂停 ", "Paused ") + paused;
+                if (starting > 0) summary += " · " + Localization.T("启动中 ", "Starting ") + starting;
+                if (ready > 0) summary += " · " + Localization.T("待启动 ", "Ready ") + ready;
                 _cabinetPanels[p].Summary = summary;
                 _cabinetPanels[p].CanStart = ready > 0 && running + paused == 0;
             }
@@ -554,7 +557,7 @@ namespace XXT.UI.Pages
             _logFeed.SetItems(snapshot.RecentRunLogs);
         }
 
-        /// <summary>启动当前库位所有已扫码上料（有条码）的通道。</summary>
+        /// <summary>启动当前库位所有已扫码上料（有条码）的通道（启动前二次确认，防误触）。</summary>
         private void StartCabinetAt(int cabinetIndex)
         {
             var recipeId = _services.Engine.GetCabinetRecipeId(cabinetIndex);
@@ -563,7 +566,28 @@ namespace XXT.UI.Pages
                 Ui.Info(this, "当前库位未选择配方，请先选择启用配方。");
                 return;
             }
-            var operatorName = _user != null ? _user.UserName : "操作员";
+            var letter = SettingsService.CabinetLetter(cabinetIndex);
+            var readyCount = 0;
+            var snapshot = _lastSnapshot;
+            if (snapshot != null)
+            {
+                foreach (var ch in snapshot.Channels)
+                {
+                    if (ch.CabinetIndex == cabinetIndex && ch.State == ChannelState.Ready) readyCount++;
+                }
+            }
+            if (readyCount == 0)
+            {
+                Ui.Info(this, "库位 " + letter + " 当前没有已扫码上料、等待启动的通道。");
+                return;
+            }
+            var recipeName = _services.Engine.GetCabinetRecipeName(cabinetIndex);
+            var confirmText = "确认启动库位 " + letter + " 的老化测试？\n\n"
+                              + "待启动通道：" + readyCount + " 个\n"
+                              + "使用配方：" + (string.IsNullOrEmpty(recipeName) ? "—" : recipeName) + "\n\n"
+                              + "启动后通道将上电并按配方开始计时，温度/电压/电流越限或通讯失败将判为不良。";
+            if (!Ui.Confirm(this, confirmText, "启动确认")) return;
+            var operatorName = _user != null ? _user.UserName : Localization.T("操作员", "Operator");
             int started;
             string error;
             var ok = _services.Engine.StartCabinet(cabinetIndex, recipeId, operatorName, out started, out error);
@@ -573,9 +597,7 @@ namespace XXT.UI.Pages
                 Ui.Info(this, string.IsNullOrEmpty(error) ? "库位启动失败。" : error);
                 return;
             }
-            var letter = SettingsService.CabinetLetter(cabinetIndex);
             if (!string.IsNullOrEmpty(error)) Ui.Info(this, "库位 " + letter + " 已启动 " + started + " 个通道；" + error);
-            else Ui.Info(this, "库位 " + letter + " 已启动 " + started + " 个通道（正在启动，上电到位后开始计时）。");
             RefreshNow();
         }
 
@@ -647,46 +669,46 @@ namespace XXT.UI.Pages
                 ShowImageMargin = false,
                 RenderMode = ToolStripRenderMode.System
             };
-            menu.Items.Add("查看详细数据", null, delegate { OpenChannelDetail(index); });
+            menu.Items.Add(Localization.T("查看详细数据"), null, delegate { OpenChannelDetail(index); });
             menu.Items.Add(new ToolStripSeparator());
-            var startItem = new ToolStripMenuItem("启动测试", null, delegate { StartSingleChannel(index); });
+            var startItem = new ToolStripMenuItem(Localization.T("启动测试"), null, delegate { StartSingleChannel(index); });
             startItem.Enabled = ch.State == ChannelState.Idle || ch.State == ChannelState.Ready;
             menu.Items.Add(startItem);
-            var pauseItem = new ToolStripMenuItem("暂停测试", null, delegate { PauseSingleChannel(index); });
+            var pauseItem = new ToolStripMenuItem(Localization.T("暂停测试"), null, delegate { PauseSingleChannel(index); });
             pauseItem.Enabled = ch.State == ChannelState.Running;
             menu.Items.Add(pauseItem);
-            var resumeItem = new ToolStripMenuItem("继续测试", null, delegate { ResumeSingleChannel(index); });
+            var resumeItem = new ToolStripMenuItem(Localization.T("继续测试"), null, delegate { ResumeSingleChannel(index); });
             resumeItem.Enabled = ch.State == ChannelState.Paused;
             menu.Items.Add(resumeItem);
-            var stopItem = new ToolStripMenuItem("停止测试", null, delegate { StopSingleChannel(index, ch); });
+            var stopItem = new ToolStripMenuItem(Localization.T("停止测试"), null, delegate { StopSingleChannel(index, ch); });
             stopItem.Enabled = ch.State == ChannelState.Running || ch.State == ChannelState.Paused;
             menu.Items.Add(stopItem);
-            var resetItem = new ToolStripMenuItem("复位通道", null, delegate { ResetSingleChannel(index); });
+            var resetItem = new ToolStripMenuItem(Localization.T("复位通道"), null, delegate { ResetSingleChannel(index); });
             resetItem.Enabled = ch.State == ChannelState.Pass || ch.State == ChannelState.Fault;
             menu.Items.Add(resetItem);
-            var unloadItem = new ToolStripMenuItem("下料", null, delegate { UnloadSingleChannel(index); });
+            var unloadItem = new ToolStripMenuItem(Localization.T("下料"), null, delegate { UnloadSingleChannel(index); });
             unloadItem.Enabled = ch.State == ChannelState.Ready;
             menu.Items.Add(unloadItem);
             menu.Items.Add(new ToolStripSeparator());
-            var clearOne = new ToolStripMenuItem("清除单个不良", null, delegate { ClearSingleFail(index); });
+            var clearOne = new ToolStripMenuItem(Localization.T("清除单个不良"), null, delegate { ClearSingleFail(index); });
             clearOne.Enabled = ch.State == ChannelState.Fail;
             menu.Items.Add(clearOne);
             var anyFail = snapshot.Channels.Any(c => c.State == ChannelState.Fail);
-            var clearAll = new ToolStripMenuItem("清除所有不良", null, delegate { ClearAllFail(); });
+            var clearAll = new ToolStripMenuItem(Localization.T("清除所有不良"), null, delegate { ClearAllFail(); });
             clearAll.Enabled = anyFail;
             menu.Items.Add(clearAll);
             menu.Items.Add(new ToolStripSeparator());
-            var noProduct = new ToolStripMenuItem("设置当前位置无产品", null, delegate { SetNoProduct(index, ch); });
+            var noProduct = new ToolStripMenuItem(Localization.T("设置当前位置无产品"), null, delegate { SetNoProduct(index, ch); });
             noProduct.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.Paused && ch.State != ChannelState.NoProduct;
             menu.Items.Add(noProduct);
-            var disable = new ToolStripMenuItem("位置禁用", null, delegate { SetDisabled(index, ch); });
+            var disable = new ToolStripMenuItem(Localization.T("位置禁用"), null, delegate { SetDisabled(index, ch); });
             disable.Enabled = ch.State != ChannelState.Running && ch.State != ChannelState.Paused && ch.State != ChannelState.Disabled;
             menu.Items.Add(disable);
-            var enable = new ToolStripMenuItem("位置启用", null, delegate { EnableChannel(index); });
+            var enable = new ToolStripMenuItem(Localization.T("位置启用"), null, delegate { EnableChannel(index); });
             enable.Enabled = ch.State == ChannelState.NoProduct || ch.State == ChannelState.Disabled;
             menu.Items.Add(enable);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("手动上传 MES", null, delegate { ManualUploadMes(index); });
+            menu.Items.Add(Localization.T("手动上传 MES"), null, delegate { ManualUploadMes(index); });
             menu.Show(card, e.Location);
         }
 
@@ -697,7 +719,10 @@ namespace XXT.UI.Pages
 
         private void StartSingleChannel(int index)
         {
-            var operatorName = _user != null ? _user.UserName : "操作员";
+            var snapshot = _lastSnapshot;
+            var name = index >= 0 && snapshot != null && index < snapshot.Channels.Count ? snapshot.Channels[index].Name : ("#" + (index + 1));
+            if (!Ui.Confirm(this, "确认启动通道 " + name + " 的老化测试？\n\n启动后将上电并按当前库位配方开始计时。", "启动确认")) return;
+            var operatorName = _user != null ? _user.UserName : Localization.T("操作员", "Operator");
             if (!_services.Engine.StartChannel(index, null, 0, operatorName))
             {
                 Ui.Info(this, "通道启动失败：" + (_services.Engine.LastStartError ?? "请稍后重试。"));
@@ -783,7 +808,7 @@ namespace XXT.UI.Pages
 
         private void ManualUploadMes(int index)
         {
-            var operatorName = _user != null ? _user.UserName : "操作员";
+            var operatorName = _user != null ? _user.UserName : Localization.T("操作员", "Operator");
             string message;
             var ok = _services.Engine.ManualMesUpload(index, operatorName, out message);
             if (ok) Ui.Info(this, "MES 上传成功：" + (message ?? "MES已上传"));

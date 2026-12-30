@@ -31,7 +31,6 @@ namespace XXT.UI.Dialogs
         private UIDataGridView _grid;
         private UIButton uIButton3;
         private UIButton uIButton4;
-        private UILabel _lblStepHelp;
         private UILabel uILabel11;
         private UITextBox _txtBarcodeRule;
         private UILabel uILabel12;
@@ -137,7 +136,6 @@ namespace XXT.UI.Dialogs
             this.colLimits = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colCan = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colRemark = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._lblStepHelp = new UILabel();
             this.uILabel11 = new UILabel();
             this._txtBarcodeRule = new UITextBox();
             this.uILabel12 = new UILabel();
@@ -149,7 +147,7 @@ namespace XXT.UI.Dialogs
             this.Text = "新增配方";
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            this.Size = new System.Drawing.Size(1320, 800);
+            this.Size = new System.Drawing.Size(1320, 752);
             this.BackColor = System.Drawing.Color.White;
             this.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.KeyPreview = true;
@@ -268,7 +266,7 @@ namespace XXT.UI.Dialogs
             this._txtBarcodeLength.WatermarkColor = System.Drawing.Color.FromArgb(133, 147, 160);
             this._txtBarcodeLength.StyleCustomMode = true;
             this.uILabel5.Name = "uILabel5";
-            this.uILabel5.Text = "目标温度 (℃)";
+            this.uILabel5.Text = "默认目标温度 (℃)";
             this.uILabel5.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.0F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabel5.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             this.uILabel5.BackColor = System.Drawing.Color.White;
@@ -288,7 +286,7 @@ namespace XXT.UI.Dialogs
             this._txtTarget.WatermarkColor = System.Drawing.Color.FromArgb(133, 147, 160);
             this._txtTarget.StyleCustomMode = true;
             this.uILabel6.Name = "uILabel6";
-            this.uILabel6.Text = "温度公差 (±℃)";
+            this.uILabel6.Text = "温度公差 (℃)";
             this.uILabel6.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.0F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabel6.ForeColor = System.Drawing.Color.FromArgb(31, 41, 51);
             this.uILabel6.BackColor = System.Drawing.Color.White;
@@ -543,14 +541,6 @@ namespace XXT.UI.Dialogs
             this.colRemark.SortMode = System.Windows.Forms.DataGridViewColumnSortMode.Automatic;
             this.colRemark.Tag = 96;
             this._grid.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] { this.colSeq, this.colName, this.colDurationSeconds, this.colSetTemperature, this.colSetHumidity, this.colSetVoltage, this.colSetCurrent, this.colLoadOn, this.colLoopStart, this.colLoopCount, this.colChannelScope, this.colCanEnable, this.colLimits, this.colCan, this.colRemark });
-            this._lblStepHelp.Name = "_lblStepHelp";
-            this._lblStepHelp.Text = "用法：① 循环——第 N 步填「回退到步」+「重复」= 从该步到第 N 步整体重复（例：第 2 步填 2、4 = 第 2 步执行 4 次；不支持嵌套）。② 适用通道——留空=全部；A:1-16、B:*、A1-A8。③ 双击蓝色单元格设置本步限值 / CAN 指令。④ 条码规则/长度：产品条码包含规则时该库位自动切换到本配方；长度 0=不限。";
-            this._lblStepHelp.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.2F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
-            this._lblStepHelp.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
-            this._lblStepHelp.BackColor = System.Drawing.Color.White;
-            this._lblStepHelp.Location = new System.Drawing.Point(22, 690);
-            this._lblStepHelp.Size = new System.Drawing.Size(1272, 44);
-            this._lblStepHelp.StyleCustomMode = true;
             this.uILabel13.Name = "uILabel13";
             this.uILabel13.Text = "步骤温度曲线（含循环展开）";
             this.uILabel13.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
@@ -568,7 +558,7 @@ namespace XXT.UI.Dialogs
             this.uIButton3.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uIButton3.ForeColor = System.Drawing.Color.FromArgb(90, 102, 114);
             this.uIButton3.BackColor = System.Drawing.Color.White;
-            this.uIButton3.Location = new System.Drawing.Point(1068, 744);
+            this.uIButton3.Location = new System.Drawing.Point(1068, 696);
             this.uIButton3.Size = new System.Drawing.Size(104, 42);
             this.uIButton3.Radius = 2;
             this.uIButton3.FillColor = System.Drawing.Color.White;
@@ -582,7 +572,7 @@ namespace XXT.UI.Dialogs
             this.uIButton4.Text = "保存配方";
             this.uIButton4.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.2F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uIButton4.BackColor = System.Drawing.Color.White;
-            this.uIButton4.Location = new System.Drawing.Point(1180, 744);
+            this.uIButton4.Location = new System.Drawing.Point(1180, 696);
             this.uIButton4.Size = new System.Drawing.Size(114, 42);
             this.uIButton4.Radius = 2;
             this.uIButton4.FillColor = System.Drawing.Color.FromArgb(30, 90, 134);
@@ -619,7 +609,6 @@ namespace XXT.UI.Dialogs
             this.Controls.Add(this._grid);
             this.Controls.Add(this.uILabel13);
             this.Controls.Add(this._tempChart);
-            this.Controls.Add(this._lblStepHelp);
             this.Controls.Add(this.uIButton3);
             this.Controls.Add(this.uIButton4);
             ((System.ComponentModel.ISupportInitialize)(this._grid)).EndInit();

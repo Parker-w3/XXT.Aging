@@ -426,6 +426,31 @@ namespace XXT.Host
                 ncFinal == null ? "无快照" : "状态=" + ncFinal.StateText + "，温度=" + ncFinal.CurrentTemp + "，原因=" + ncFinal.FailReason);
             settings.Set("ChamberEnabled", "true");
 
+            // 温度语义：配方目标温度 65、公差 3，但步骤温度 40 → 按步骤 40℃ 运行，允许到 43℃（不受目标 65 覆盖）
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var tempSemRecipe = new Recipe
+            {
+                Name = "自检-温度语义", Model = "SELFTEST", TargetTemp = 65, Tolerance = 3, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep> { new RecipeStep { Seq = 1, Name = "40度老化", DurationSeconds = 120, SetTemperature = 40, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true } }
+            };
+            var tsId = services.Recipes.Save(tempSemRecipe, "admin", out err);
+            var tsStarted = services.Engine.StartChannel(2, "TEMPSEM0001", tsId, "admin");
+            ChannelSnapshot tsFinal = null;
+            double tsStepTarget = 0;
+            for (var i = 0; i < 20; i++)
+            {
+                services.Engine.TickOnce();
+                tsFinal = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 2);
+                if (tsFinal != null && tsFinal.State == ChannelState.Running && tsFinal.TargetTemp > 0) tsStepTarget = tsFinal.TargetTemp;
+                if (tsFinal != null && (tsFinal.State == ChannelState.Pass || tsFinal.State == ChannelState.Fail || tsFinal.State == ChannelState.Fault)) break;
+            }
+            var tsRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "TEMPSEM0001", null).FirstOrDefault();
+            Check("温度语义：步骤 40℃ 优先于配方目标 65℃，按 40+公差 3 判定通过",
+                tsStarted && tsFinal != null && tsFinal.State == ChannelState.Pass && tsStepTarget == 40
+                && tsRecord != null && tsRecord.Result == TestResult.Pass && tsRecord.MaxTemp <= 43.01
+                && !string.IsNullOrEmpty(tsRecord.CsvPath) && File.Exists(tsRecord.CsvPath),
+                tsFinal == null ? "无快照" : "步骤设定=" + tsStepTarget + "℃，最高=" + (tsRecord == null ? 0 : tsRecord.MaxTemp).ToString("0.0") + "℃，状态=" + tsFinal.StateText + "，原因=" + tsFinal.FailReason);
+
             // 手动上传 MES：已完成通道重新上传并记录结果
             string mesManualMsg;
             var mesManualOk = services.Engine.ManualMesUpload(3, "admin", out mesManualMsg);
@@ -1026,6 +1051,29 @@ namespace XXT.Host
             Check("ZLG CAN 运行库：程序目录带 zlgcan.dll + kerneldlls（与 exe 同级）", zlgOk,
                 "目录=" + runDir + "，zlgcan=" + (File.Exists(zlgDll) ? "存在" : "缺失") +
                 "，kerneldlls=" + (Directory.Exists(kernelDir) ? "存在" : "缺失"));
+
+            // 中英文切换：登录/运行日志/弹窗/扫码关键文本在英文模式下不再残留中文
+            var langBackup = Localization.Language;
+            Localization.Language = "en";
+            var enSamples = new[]
+            {
+                Localization.T("用户登录"),
+                Localization.Tr("通道 C01 完成: SN1 判定不良（产品未点亮（未收到点亮成功应答）），记录已保存。"),
+                Localization.Tr("最近扫码：\n17:35:35  上料成功 → 库位 B 第 2 行第 1 列（B3）"),
+                Localization.Tr("确认启动库位 A 的老化测试？\n\n待启动通道：2 个\n使用配方：R\n\n启动后通道将上电并按配方开始计时，温度/电压/电流越限或通讯失败将判为不良。"),
+                Localization.Tr("[MES][自动校验] CheckPreviousProcess SN -> 成功：前工序通过"),
+                Localization.Tr("设备「温箱1」已保存并重新加载驱动（当前状态：待机）。")
+            };
+            var enOk = enSamples[0] == "User Login";
+            foreach (var sample in enSamples)
+            {
+                foreach (var ch in sample)
+                {
+                    if (ch >= 0x4e00 && ch <= 0x9fff) { enOk = false; break; }
+                }
+            }
+            Localization.Language = langBackup;
+            Check("中英文切换：登录/运行日志/弹窗/扫码文本英文模式无中文残留", enOk, "样本=" + enSamples.Length + "，结果=" + string.Join(" | ", enSamples).Substring(0, Math.Min(120, string.Join(" | ", enSamples).Length)));
         }
 
         private static void RunModbusLoopbackTest()

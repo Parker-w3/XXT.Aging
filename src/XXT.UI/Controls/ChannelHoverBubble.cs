@@ -70,34 +70,34 @@ namespace XXT.UI
             _rows.Clear();
             if (snap == null) return;
             _accent = Theme.StateColor(snap.State);
-            _title = (string.IsNullOrEmpty(snap.Cabinet) ? "库位" : snap.Cabinet) + " · 通道 " + snap.Name
-                     + (string.IsNullOrEmpty(snap.PositionCode) ? string.Empty : " · 位置码 " + snap.PositionCode);
+            _title = Localization.Tr((string.IsNullOrEmpty(snap.Cabinet) ? "库位" : snap.Cabinet) + " · 通道 " + snap.Name
+                     + (string.IsNullOrEmpty(snap.PositionCode) ? string.Empty : " · 位置码 " + snap.PositionCode));
             _stateText = snap.StateText ?? string.Empty;
 
             AddKv("位置", snap.SlotText + (string.IsNullOrEmpty(snap.PositionCode) ? string.Empty : " · " + snap.PositionCode), Theme.Muted);
             var stateLine = _stateText
-                            + (string.IsNullOrEmpty(snap.LitText) ? string.Empty : " · 点亮：" + snap.LitText)
-                            + (string.IsNullOrEmpty(snap.Message) ? string.Empty : " · " + snap.Message);
+                            + (string.IsNullOrEmpty(snap.LitText) ? string.Empty : Localization.T(" · 点亮：", " · Lit: ") + Localization.Tr(snap.LitText))
+                            + (string.IsNullOrEmpty(snap.Message) ? string.Empty : " · " + Localization.Tr(snap.Message));
             AddKv("当前状态", stateLine, _accent);
             AddKv("产品条码", string.IsNullOrEmpty(snap.Sn) ? "—" : snap.Sn, string.IsNullOrEmpty(snap.Sn) ? Theme.LightText : Theme.Text);
             AddKv("配方 / 机型", (string.IsNullOrEmpty(snap.RecipeName) ? "—" : snap.RecipeName) + " / " + (string.IsNullOrEmpty(snap.Model) ? "—" : snap.Model), Theme.Text);
             AddKv("MES 工单", string.IsNullOrEmpty(snap.WorkOrder) ? "—" : snap.WorkOrder, Theme.Text);
-            AddKv("当前工步", string.IsNullOrEmpty(snap.StepText) ? "—" : snap.StepText, Theme.Text);
-            AddKv("运行进度", snap.DurationSeconds > 0 ? snap.Progress.ToString("0.0") + "% · " + snap.ElapsedText : "尚未开始", Theme.Text);
-            AddKv("温度", snap.CurrentTemp.ToString("0.0") + "℃" + (snap.TargetTemp > 0 ? "（设定 " + snap.TargetTemp.ToString("0.0") + "℃）" : string.Empty), Theme.Text);
+            AddKv("当前工步", string.IsNullOrEmpty(snap.StepText) ? "—" : Localization.Tr(snap.StepText), Theme.Text);
+            AddKv("运行进度", snap.DurationSeconds > 0 ? snap.Progress.ToString("0.0") + "% · " + snap.ElapsedText : Localization.T("尚未开始", "Not started"), Theme.Text);
+            AddKv("温度", snap.CurrentTemp.ToString("0.0") + "℃" + (snap.TargetTemp > 0 ? Localization.T("（设定 ", "(set ") + snap.TargetTemp.ToString("0.0") + "℃)" : string.Empty), Theme.Text);
 
             var setV = detail == null ? 0 : detail.SetVoltage;
             var setI = detail == null ? 0 : detail.SetCurrent;
-            var measured = "实测 " + (snap.HasMeasuredVoltage ? snap.MeasuredVoltage.ToString("0.00") + "V" : "—")
+            var measured = Localization.T("实测 ", "Measured ") + (snap.HasMeasuredVoltage ? snap.MeasuredVoltage.ToString("0.00") + "V" : "—")
                            + " / " + (snap.HasMeasuredCurrent ? snap.MeasuredCurrent.ToString("0.000") + "A" : "—");
-            AddKv("电源电压电流", measured + " · 设定 " + setV.ToString("0.0") + "V / " + setI.ToString("0.00") + "A", Theme.Text);
+            AddKv("电源电压电流", measured + Localization.T(" · 设定 ", " · Set ") + setV.ToString("0.0") + "V / " + setI.ToString("0.00") + "A", Theme.Text);
 
             // CAN 回读：全部信号逐项展示（含帧 ID 与原始数据），超过 8 项时双列排布
             var signals = detail == null || detail.CanSignals == null ? new List<CanSignalValue>() : detail.CanSignals.ToList();
             if (signals.Count == 0) AddKv("CAN 回读", "暂无", Theme.LightText);
             else
             {
-                AddSection("CAN 回读（全部 " + signals.Count + " 项）");
+                AddSection(Localization.T("CAN 回读（全部 ", "CAN Readback (all ") + signals.Count + Localization.T(" 项）", ")"));
                 if (signals.Count <= 8)
                 {
                     foreach (var s in signals) AddKv(s.Name ?? "信号", FormatSignal(s), Theme.Text);
@@ -118,15 +118,15 @@ namespace XXT.UI
             if (canLog.Count == 0) AddKv("CAN 最近交互", "暂无交互记录", Theme.LightText);
             else
             {
-                AddSection("CAN 交互记录（全部 " + canLog.Count + " 条）");
+                AddSection(Localization.T("CAN 交互记录（全部 ", "CAN History (all ") + canLog.Count + Localization.T(" 条）", ")"));
                 for (var i = canLog.Count - 1; i >= 0; i--)
                 {
-                    AddKv(i == canLog.Count - 1 ? "CAN 交互" : string.Empty, canLog[i], i == canLog.Count - 1 ? Theme.Primary : Theme.Text);
+                    AddKv(i == canLog.Count - 1 ? "CAN 交互" : string.Empty, Localization.Tr(canLog[i]), i == canLog.Count - 1 ? Theme.Primary : Theme.Text);
                 }
             }
 
-            AddKv("MES 上传", string.IsNullOrEmpty(snap.LastMesStatus) ? "—" : snap.LastMesStatus, Theme.Text);
-            if (!string.IsNullOrEmpty(snap.FailReason)) AddKv("不良原因", snap.FailReason, Theme.Danger);
+            AddKv("MES 上传", string.IsNullOrEmpty(snap.LastMesStatus) ? "—" : Localization.Tr(snap.LastMesStatus), Theme.Text);
+            if (!string.IsNullOrEmpty(snap.FailReason)) AddKv("不良原因", Localization.Tr(snap.FailReason), Theme.Danger);
 
             LayoutRows();
         }
@@ -144,7 +144,7 @@ namespace XXT.UI
 
         private void AddKv(string key, string value, Color color)
         {
-            _rows.Add(new Row { Key = key ?? string.Empty, Value = value ?? string.Empty, Color = color, Height = LineHeight });
+            _rows.Add(new Row { Key = Localization.T(key ?? string.Empty), Value = value ?? string.Empty, Color = color, Height = LineHeight });
         }
 
         private void AddPair(string key1, string value1, string key2, string value2)
@@ -152,9 +152,9 @@ namespace XXT.UI
             _rows.Add(new Row
             {
                 IsPair = true,
-                Key = key1 ?? string.Empty,
+                Key = Localization.T(key1 ?? string.Empty),
                 Value = value1 ?? string.Empty,
-                Key2 = key2 ?? string.Empty,
+                Key2 = Localization.T(key2 ?? string.Empty),
                 Value2 = value2 ?? string.Empty,
                 Color = Theme.Text,
                 Color2 = Theme.Text,
@@ -164,7 +164,7 @@ namespace XXT.UI
 
         private void AddSection(string title)
         {
-            _rows.Add(new Row { IsSection = true, Value = title ?? string.Empty, Color = _accent, Height = SectionHeight });
+            _rows.Add(new Row { IsSection = true, Value = Localization.Tr(title ?? string.Empty), Color = _accent, Height = SectionHeight });
         }
 
         private void LayoutRows()
