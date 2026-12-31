@@ -9,6 +9,7 @@ namespace XXT.UI.Forms
     {
         private ChromeButton _btnClose;
         private Panel _titleStrip;
+        private System.Windows.Forms.PictureBox _picIcon;
         private UILabel uILabel1;
         private BrandPanel _brand;
         private RoundedPanel roundedPanel1;
@@ -27,6 +28,7 @@ namespace XXT.UI.Forms
             this.SuspendLayout();
             this._btnClose = new ChromeButton();
             this._titleStrip = new Panel();
+            this._picIcon = new System.Windows.Forms.PictureBox();
             this.uILabel1 = new UILabel();
             this._brand = new BrandPanel();
             this.roundedPanel1 = new RoundedPanel();
@@ -55,13 +57,19 @@ namespace XXT.UI.Forms
             this._titleStrip.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._titleStrip.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
             this._titleStrip.Size = new System.Drawing.Size(900, 34);
+            this._picIcon.Name = "_picIcon";
+            this._picIcon.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
+            this._picIcon.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+            this._picIcon.Location = new System.Drawing.Point(9, 7);
+            this._picIcon.Size = new System.Drawing.Size(20, 20);
+            this._picIcon.TabStop = false;
             this.uILabel1.Name = "uILabel1";
             this.uILabel1.Text = "XXT 老化测试系统 · 用户登录";
             this.uILabel1.Font = new System.Drawing.Font("Microsoft YaHei UI", 8.8F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabel1.ForeColor = System.Drawing.Color.FromArgb(240, 243, 245);
             this.uILabel1.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
-            this.uILabel1.Location = new System.Drawing.Point(12, 0);
-            this.uILabel1.Size = new System.Drawing.Size(360, 34);
+            this.uILabel1.Location = new System.Drawing.Point(36, 0);
+            this.uILabel1.Size = new System.Drawing.Size(336, 34);
             this.uILabel1.StyleCustomMode = true;
             this._brand.Name = "_brand";
             this._brand.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
@@ -164,6 +172,7 @@ namespace XXT.UI.Forms
             this._lblLang.StyleCustomMode = true;
             this.Controls.Add(this._btnClose);
             this.Controls.Add(this._titleStrip);
+            this._titleStrip.Controls.Add(this._picIcon);
             this._titleStrip.Controls.Add(this.uILabel1);
             this._titleStrip.Controls.Add(this._lblLang);
             this.Controls.Add(this._brand);

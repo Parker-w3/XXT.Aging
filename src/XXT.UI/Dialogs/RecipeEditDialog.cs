@@ -94,7 +94,17 @@ namespace XXT.UI.Dialogs
         public RecipeEditDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
+            if (Localization.IsEnglish)
+            {
+                // 英文列头/步骤名较长，重新分配列权重避免步骤名截断
+                colName.Tag = 150; colName.FillWeight = 150F;
+                colLimits.Tag = 150; colLimits.FillWeight = 150F;
+                colCan.Tag = 74; colCan.FillWeight = 74F;
+                colRemark.Tag = 80; colRemark.FillWeight = 80F;
+            }
             WireEvents();
         }
 
@@ -229,7 +239,7 @@ namespace XXT.UI.Dialogs
                 _txtBarcodeRule.Text = string.Empty;
                 _txtBarcodeLength.Text = "0";
                 _swEnabled.Active = true;
-                _steps.Add(new RecipeStepRow { Seq = 1, Name = "恒温老化", DurationSeconds = 3600, SetTemperature = 50, SetVoltage = 24, SetCurrent = 2, LoadOn = true, Remark = string.Empty });
+                _steps.Add(new RecipeStepRow { Seq = 1, Name = Localization.T("恒温老化", "Constant Temp Aging"), DurationSeconds = 3600, SetTemperature = 50, SetVoltage = 24, SetCurrent = 2, LoadOn = true, Remark = string.Empty });
             }
             Renumber();
             _grid.DataSource = _steps;

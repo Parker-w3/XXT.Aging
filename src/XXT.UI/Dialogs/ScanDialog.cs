@@ -31,6 +31,8 @@ namespace XXT.UI.Dialogs
         public ScanDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             if (Localization.IsEnglish)
             {

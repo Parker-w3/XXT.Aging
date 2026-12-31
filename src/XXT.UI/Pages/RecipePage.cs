@@ -78,6 +78,14 @@ namespace XXT.UI.Pages
             if (_toolbar == null) return;
             int w = ClientSize.Width, h = ClientSize.Height;
             _toolbar.SetBounds(0, 0, w, 44);
+            _txtSearch.SetBounds(0, 2, 230, 36);
+            var bx = 238;
+            foreach (var btn in new Control[] { uIButton1, uIButton2, uIButton3, uIButton4, uIButton6, uIButton7 })
+            {
+                var bw = Math.Max(70, TextRenderer.MeasureText(btn.Text, btn.Font).Width + 22);
+                btn.SetBounds(bx, 2, bw, 36);
+                bx += bw + 8;
+            }
             _gridCard.SetBounds(0, 52, w, Math.Max(100, h - 52));
             _lblCount.SetBounds(Math.Max(0, w - 230), 8, 220, 24);
         }

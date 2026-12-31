@@ -23,6 +23,72 @@ namespace XXT.UI
     /// <summary>SunnyUI 控件统一外观与常用控件工厂。</summary>
     public static class Ui
     {
+        private static Icon _appIcon;
+        private static Bitmap _appLogo;
+        private static bool _appIconLoaded;
+        private static System.IO.MemoryStream _appIconStream;
+
+        /// <summary>应用图标（嵌入资源 ITC.ico）；加载失败返回 null。</summary>
+        public static Icon AppIcon
+        {
+            get
+            {
+                if (!_appIconLoaded)
+                {
+                    _appIconLoaded = true;
+                    try
+                    {
+                        var asm = typeof(Ui).Assembly;
+                        using (var s = asm.GetManifestResourceStream("XXT.UI.Resources.ITC.ico"))
+                        {
+                            if (s != null)
+                            {
+                                _appIconStream = new System.IO.MemoryStream();
+                                s.CopyTo(_appIconStream);
+                                _appIconStream.Position = 0;
+                                _appIcon = new Icon(_appIconStream);
+                            }
+                        }
+                    }
+                    catch { _appIcon = null; }
+                }
+                return _appIcon;
+            }
+        }
+
+        /// <summary>应用图标的位图版本（供 PictureBox / 自绘品牌区使用），缓存复用。</summary>
+        public static Bitmap AppLogo
+        {
+            get
+            {
+                if (_appLogo == null)
+                {
+                    var icon = AppIcon;
+                    if (icon != null)
+                    {
+                        try { _appLogo = icon.ToBitmap(); } catch { _appLogo = null; }
+                    }
+                }
+                return _appLogo;
+            }
+        }
+
+        /// <summary>为窗体设置应用图标（标题栏 / 任务栏 / Alt-Tab / 窗口菜单）。</summary>
+        public static void ApplyIcon(Form form)
+        {
+            if (form == null) return;
+            var icon = AppIcon;
+            if (icon == null) return;
+            try { form.Icon = icon; } catch { }
+        }
+
+        /// <summary>为图片控件设置应用图标位图（设计器中的 _picIcon 等）。</summary>
+        public static void ApplyLogo(PictureBox box)
+        {
+            if (box == null) return;
+            try { box.Image = AppLogo; } catch { }
+        }
+
         public static void StyleGrid(UIDataGridView grid)
         {
             grid.BackgroundColor = Color.White;
@@ -42,6 +108,7 @@ namespace XXT.UI
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             grid.SizeChanged += delegate { FitColumns(grid); };
             grid.DataBindingComplete += delegate { FitColumns(grid); };
+            LocalizationUi.HookGrid(grid);
             grid.Font = Theme.Font(9.2f);
             grid.RowTemplate.Height = 36;
             grid.ColumnHeadersHeight = 36;
@@ -107,12 +174,31 @@ namespace XXT.UI
             if (grid == null) return;
             grid.SizeChanged += delegate { FitColumns(grid); };
             grid.DataBindingComplete += delegate { FitColumns(grid); };
+            LocalizationUi.HookGrid(grid);
         }
+
+        [ThreadStatic]
+        private static bool _fittingColumns;
 
         /// <summary>按列权重自适应分配列宽（避免系统 Fill 模式在绑定数据源后列宽异常）。</summary>
         public static void FitColumns(DataGridView grid)
         {
             if (grid == null || grid.Columns.Count == 0) return;
+            // 防止设置列宽触发滚动条/尺寸变化再次进入，造成界面线程反复重排卡死
+            if (_fittingColumns) return;
+            _fittingColumns = true;
+            try
+            {
+                FitColumnsCore(grid);
+            }
+            finally
+            {
+                _fittingColumns = false;
+            }
+        }
+
+        private static void FitColumnsCore(DataGridView grid)
+        {
             var avail = grid.ClientSize.Width;
             if (avail <= 8) return;
             // 行数超出可显示高度时预留竖向滚动条宽度，避免出现横向滚动条
@@ -131,6 +217,64 @@ namespace XXT.UI
                 else if (tag > 0) totalWeight += tag;
             }
             var remaining = Math.Max(0, avail - fixedWidth);
+            // 计算每列表头文本所需最小宽度，英文模式下避免列头被截断或遮挡
+            var headerFont = grid.ColumnHeadersDefaultCellStyle != null && grid.ColumnHeadersDefaultCellStyle.Font != null
+                ? grid.ColumnHeadersDefaultCellStyle.Font : grid.Font;
+            var minWidths = new int[grid.Columns.Count];
+            var widthTmp = new int[grid.Columns.Count];
+            for (var i = 0; i < grid.Columns.Count; i++)
+            {
+                var c = grid.Columns[i];
+                var tag = c.Tag is int ? (int)c.Tag : 0;
+                if (tag < 0) { c.Width = -tag; minWidths[i] = c.Width; continue; }
+                var hw = string.IsNullOrEmpty(c.HeaderText) ? 0 : TextRenderer.MeasureText(c.HeaderText, headerFont).Width + 24;
+                minWidths[i] = Math.Max(28, hw);
+            }
+            var widths = new int[grid.Columns.Count];
+            var sum = 0;
+            for (var i = 0; i < grid.Columns.Count; i++)
+            {
+                var tag = grid.Columns[i].Tag is int ? (int)grid.Columns[i].Tag : 0;
+                if (tag <= 0) { widths[i] = minWidths[i]; continue; }
+                widthTmp[i] = totalWeight > 0 ? (int)Math.Round((double)remaining * tag / totalWeight) : minWidths[i];
+                widths[i] = Math.Max(widthTmp[i], minWidths[i]);
+                sum += widths[i];
+            }
+            if (sum > remaining)
+            {
+                var excess = sum - remaining;
+                var shrinkable = 0;
+                for (var i = 0; i < grid.Columns.Count; i++) shrinkable += Math.Max(0, widths[i] - minWidths[i]);
+                if (shrinkable > 0)
+                {
+                    var factor = Math.Min(1.0, (double)excess / shrinkable);
+                    for (var i = 0; i < grid.Columns.Count; i++)
+                    {
+                        var canShrink = Math.Max(0, widths[i] - minWidths[i]);
+                        widths[i] -= (int)Math.Round(canShrink * factor);
+                    }
+                }
+            }
+            var sumAfter = 0;
+            for (var i = 0; i < grid.Columns.Count; i++)
+            {
+                var tag = grid.Columns[i].Tag is int ? (int)grid.Columns[i].Tag : 0;
+                if (tag > 0) sumAfter += widths[i];
+            }
+            if (sumAfter > remaining)
+            {
+                var extra = sumAfter - remaining;
+                for (var i = grid.Columns.Count - 1; i >= 0 && extra > 0; i--)
+                {
+                    var tag = grid.Columns[i].Tag is int ? (int)grid.Columns[i].Tag : 0;
+                    if (tag <= 0) continue;
+                    var slack = widths[i] - minWidths[i];
+                    if (slack <= 0) continue;
+                    var cut = Math.Min(slack, extra);
+                    widths[i] -= cut;
+                    extra -= cut;
+                }
+            }
             var usedFlex = 0;
             var lastFlexible = -1;
             for (var i = 0; i < grid.Columns.Count; i++)
@@ -142,13 +286,10 @@ namespace XXT.UI
             {
                 var c = grid.Columns[i];
                 var tag = c.Tag is int ? (int)c.Tag : 0;
-                if (tag < 0)
-                {
-                    c.Width = -tag;
-                    continue;
-                }
+                if (tag < 0) continue;
                 if (totalWeight <= 0 || tag <= 0) continue;
-                var w = i == lastFlexible ? remaining - usedFlex : (int)Math.Round((double)remaining * tag / totalWeight);
+                var w = widths[i];
+                if (i == lastFlexible && sum <= remaining) w = Math.Max(minWidths[i], remaining - usedFlex);
                 c.Width = Math.Max(24, w);
                 usedFlex += c.Width;
             }

@@ -173,6 +173,8 @@ namespace XXT.UI.Dialogs
         public DeviceEditDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             WireEvents();
         }
@@ -282,6 +284,7 @@ namespace XXT.UI.Dialogs
             if (!string.IsNullOrEmpty(driver)) DriverHelps.TryGetValue(driver, out help);
             _txtAddress.Watermark = help != null && !string.IsNullOrEmpty(help.AddressHint) ? Localization.Tr(help.AddressHint) : Localization.T("按设备手册填写", "Fill per device manual");
             _paramsHint = help != null && !string.IsNullOrEmpty(help.ParamsHint) ? help.ParamsHint : "JSON，可留空";
+            if (Localization.IsEnglish && !string.IsNullOrEmpty(_paramsHint)) _paramsHint = _paramsHint.Replace("超温保护", Localization.T("超温保护", "Over-temp protection"));
             var hasExample = !string.IsNullOrEmpty(_paramsHint) && _paramsHint != "可留空";
             _btnExample.Visible = hasExample;
             _driverTip.SetToolTip(_cmbDriver, help != null ? Localization.Tr(help.Detail) : Localization.T("选择驱动类型", "Select driver type"));
@@ -339,17 +342,17 @@ namespace XXT.UI.Dialogs
         private void Save()
         {
             var name = (_txtName.Text ?? string.Empty).Trim();
-            if (name.Length == 0) { _lblError.Text = "请填写设备名称。"; _txtName.Focus(); return; }
+            if (name.Length == 0) { _lblError.Text = Localization.Tr("请填写设备名称。"); _txtName.Focus(); return; }
             if (_cmbDriver.SelectedIndex < 0 || _cmbDriver.SelectedIndex >= _cmbDriver.Items.Count)
             {
-                _lblError.Text = "请选择驱动类型。";
+                _lblError.Text = Localization.Tr("请选择驱动类型。");
                 return;
             }
             var driver = DriverValueAt(_cmbDriver.SelectedIndex).Trim();
             var address = (_txtAddress.Text ?? string.Empty).Trim();
             if (address.Length == 0 && driver.IndexOf("Sim", StringComparison.OrdinalIgnoreCase) < 0)
             {
-                _lblError.Text = "请填写通讯地址。";
+                _lblError.Text = Localization.Tr("请填写通讯地址。");
                 _txtAddress.Focus();
                 return;
             }
@@ -358,7 +361,7 @@ namespace XXT.UI.Dialogs
             {
                 if (!(parameters.StartsWith("{") && parameters.EndsWith("}")))
                 {
-                    _lblError.Text = "驱动参数需为 JSON 对象，例如 {\"unitId\":1}。";
+                    _lblError.Text = Localization.Tr("驱动参数需为 JSON 对象，例如 {\"unitId\":1}。");
                     _txtParameters.Focus();
                     return;
                 }
@@ -368,7 +371,7 @@ namespace XXT.UI.Dialogs
                 }
                 catch (Exception ex)
                 {
-                    _lblError.Text = "驱动参数 JSON 格式错误：" + ex.Message;
+                    _lblError.Text = Localization.T("驱动参数 JSON 格式错误：", "Invalid driver JSON: ") + ex.Message;
                     _txtParameters.Focus();
                     return;
                 }

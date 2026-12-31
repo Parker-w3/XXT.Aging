@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Sunny.UI;
 using XXT.Application;
@@ -19,6 +21,7 @@ namespace XXT.UI.Pages
         private Timer _timer;
         private readonly List<long> _deviceIds = new List<long>();
         private readonly List<string> _logLines = new List<string>();
+        private bool _deviceBusy;
         private bool _subscribed;
         private bool _built;
 
@@ -57,11 +60,16 @@ namespace XXT.UI.Pages
             {
                 if (_txtLog.TextLength > 0) return;
                 var lines = Logger.Tail(200);
-                if (lines.Length > 0) _txtLog.Text = string.Join(Environment.NewLine, lines) + Environment.NewLine;
+                if (lines.Length > 0) _txtLog.Text = string.Join(Environment.NewLine, lines.Select(TranslateLogLine)) + Environment.NewLine;
                 _txtLog.SelectionStart = _txtLog.TextLength;
                 _txtLog.ScrollToCaret();
             }
             catch { }
+        }
+
+        private static string TranslateLogLine(string line)
+        {
+            return Localization.TrLogLine(line);
         }
 
         private void LayoutLeftCard()
@@ -153,7 +161,7 @@ namespace XXT.UI.Pages
             lines.Add(Localization.T("通讯地址：", "Address: ") + device.Address);
             foreach (var m in metrics.Take(8))
             {
-                lines.Add(m.Name + "：" + m.Display);
+                lines.Add(Localization.Tr(m.Name) + (Localization.IsEnglish ? ": " : "：") + LocalizationUi.MetricDisplay(m.Value, m.Unit));
             }
             if (metrics.Count == 0) lines.Add(Localization.T("暂无指标数据", "No metrics"));
             _lblMetrics.Text = string.Join("\n", lines);
@@ -181,12 +189,54 @@ namespace XXT.UI.Pages
                 command = text.Substring(0, idx).Trim();
                 args = text.Substring(idx + 1).Trim();
             }
-            string message;
-            var ok = device.Execute(command, args, out message);
-            _lblResult.ForeColor = ok ? Theme.Success : Theme.Danger;
-            _lblResult.Text = (ok ? Localization.T("执行成功：", "OK: ") : Localization.T("执行失败：", "Failed: ")) + (string.IsNullOrEmpty(message) ? Localization.T("无返回信息", "No response") : Localization.Tr(message));
-            Logger.Info("[设备调试] " + device.Name + " 指令 " + text + " → " + (message ?? string.Empty));
-            RefreshMetrics();
+            // 设备指令多为网络/串口通讯，放在后台线程执行，避免连接超时期间界面假死
+            RunDeviceTask(delegate
+            {
+                string message = string.Empty;
+                var ok = false;
+                try { ok = device.Execute(command, args, out message); }
+                catch (Exception ex) { message = ex.Message; }
+                Logger.Info("[设备调试] " + device.Name + " 指令 " + text + " → " + (message ?? string.Empty));
+                return new KeyValuePair<bool, string>(ok, message);
+            }, delegate(KeyValuePair<bool, string> r)
+            {
+                _lblResult.ForeColor = r.Key ? Theme.Success : Theme.Danger;
+                _lblResult.Text = (r.Key ? Localization.T("执行成功：", "OK: ") : Localization.T("执行失败：", "Failed: ")) + (string.IsNullOrEmpty(r.Value) ? Localization.T("无返回信息", "No response") : Localization.Tr(r.Value));
+                RefreshMetrics();
+            }, null);
+        }
+
+        /// <summary>后台执行设备操作（打开/指令），完成后在界面线程回调，期间显示等待光标。</summary>
+        private void RunDeviceTask<T>(Func<T> work, Action<T> onDone, Action onError)
+        {
+            if (_deviceBusy)
+            {
+                Ui.Info(this, "设备操作正在执行，请稍候…");
+                return;
+            }
+            _deviceBusy = true;
+            var form = FindForm();
+            try { if (form != null) form.Cursor = Cursors.WaitCursor; } catch { }
+            Task.Factory.StartNew(work).ContinueWith(delegate(Task<T> t)
+            {
+                try
+                {
+                    if (IsDisposed || !IsHandleCreated) return;
+                    BeginInvoke(new Action(delegate
+                    {
+                        _deviceBusy = false;
+                        try { if (form != null && !form.IsDisposed) form.Cursor = Cursors.Default; } catch { }
+                        if (IsDisposed) return;
+                        if (t.IsFaulted || t.IsCanceled)
+                        {
+                            if (onError != null) onError();
+                            return;
+                        }
+                        if (onDone != null) onDone(t.Result);
+                    }));
+                }
+                catch { }
+            });
         }
 
         private void OpenDevice()
@@ -197,10 +247,20 @@ namespace XXT.UI.Pages
                 Ui.Info(this, "请先选择调试设备。");
                 return;
             }
-            device.Open();
-            Logger.Info("[设备调试] 重新打开设备 " + device.Name);
-            RefreshMetrics();
-            Ui.Info(this, "设备「" + device.Name + "」已执行打开操作，当前状态：" + DisplayNames.Of(device.State));
+            RunDeviceTask(delegate
+            {
+                device.Open();
+                Logger.Info("[设备调试] 重新打开设备 " + device.Name);
+                return DisplayNames.Of(device.State);
+            }, delegate(string stateText)
+            {
+                RefreshMetrics();
+                Ui.Info(this, "设备「" + device.Name + "」已执行打开操作，当前状态：" + stateText);
+            }, delegate
+            {
+                RefreshMetrics();
+                Ui.Info(this, "设备「" + device.Name + "」打开失败，当前状态：" + DisplayNames.Of(device.State));
+            });
         }
 
         private void OnLogWritten(string line)
@@ -211,7 +271,7 @@ namespace XXT.UI.Pages
                 BeginInvoke(new Action(() =>
                 {
                     if (IsDisposed) return;
-                    _logLines.Add(line);
+                    _logLines.Add(TranslateLogLine(line));
                     if (_logLines.Count > 300) _logLines.RemoveRange(0, _logLines.Count - 300);
                     _txtLog.Text = string.Join("\r\n", _logLines);
                     _txtLog.SelectionStart = _txtLog.TextLength;

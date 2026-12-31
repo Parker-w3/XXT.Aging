@@ -15,6 +15,8 @@ namespace XXT.UI.Dialogs
         public LimitsDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             WireEvents();
         }

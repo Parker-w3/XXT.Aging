@@ -24,7 +24,7 @@ namespace XXT.UI.Pages
         {
             public int Index;
             public string Header;
-            public override string ToString() { return Header ?? string.Empty; }
+            public override string ToString() { return Localization.Tr(Header ?? string.Empty); }
         }
 
         private readonly AppServices _services;
@@ -87,7 +87,7 @@ namespace XXT.UI.Pages
             if (_csvBar == null) return;
             int w = ClientSize.Width, h = ClientSize.Height;
             _csvBar.SetBounds(0, 0, w, 44);
-            _lblCsvInfo.SetBounds(648, 11, Math.Max(80, w - 656), 22);
+            _lblCsvInfo.SetBounds(_btnCsvOpen.Right + 10, 10, Math.Max(60, w - _btnCsvOpen.Right - 16), 22);
             int contentY = 50;
             int contentH = Math.Max(160, h - contentY - 4);
             int dataW = Math.Max(420, (int)Math.Round(w * 0.60));
@@ -102,7 +102,11 @@ namespace XXT.UI.Pages
             int cw = _csvChartCard.ClientSize.Width;
             int ch = _csvChartCard.ClientSize.Height;
             if (cw <= 0 || ch <= 0) return;
-            _btnCsvClear.SetBounds(Math.Max(300, cw - 90), 4, 80, 30);
+            var clearW = Math.Max(80, TextRenderer.MeasureText(_btnCsvClear.Text, _btnCsvClear.Font).Width + 20);
+            _btnCsvClear.SetBounds(Math.Max(300, cw - clearW - 10), 4, clearW, 30);
+            uILabelCsvX.Location = new System.Drawing.Point(12, 11);
+            _cmbCsvX.SetBounds(uILabelCsvX.Right + 6, 5, 150, 30);
+            uILabelCsvColumns.Location = new System.Drawing.Point(_cmbCsvX.Right + 18, 11);
             _clCsvColumns.SetBounds(10, 40, Math.Max(120, cw - 20), 100);
             _csvChart.SetBounds(10, 146, Math.Max(120, cw - 20), Math.Max(80, ch - 156));
         }
@@ -277,6 +281,7 @@ namespace XXT.UI.Pages
             _gridCsv.DataSource = null;
             _gridCsv.DataSource = table;
             foreach (DataGridViewColumn col in _gridCsv.Columns) col.HeaderText = Localization.Tr(col.HeaderText);
+            try { _gridCsv.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.DisplayedCells); } catch { }
             _gridCsv.ClearSelection();
         }
 
@@ -540,7 +545,7 @@ namespace XXT.UI.Pages
                 var col = items[si];
                 var series = new CsvChartSeries
                 {
-                    Name = col.Header,
+                    Name = Localization.Tr(col.Header),
                     Color = CsvLineChart.Palette[si % CsvLineChart.Palette.Length]
                 };
                 for (var r = 0; r < _csvDoc.Rows.Count; r++)

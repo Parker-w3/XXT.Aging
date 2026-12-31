@@ -25,20 +25,24 @@ namespace XXT.UI.Dialogs
         private string _stepSignature = string.Empty;
         private string _recordSignature = string.Empty;
         private string _canSignature = string.Empty;
+        private int _refreshQueued;
 
         public ProductDetailDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             if (Localization.IsEnglish)
             {
                 // 英文列头较长，微调固定列宽避免省略号
-                colSetTemperature.Tag = -108; colSetTemperature.Width = 108;
-                colSetVoltage.Tag = -74; colSetVoltage.Width = 74;
-                colSetCurrent.Tag = -74; colSetCurrent.Width = 74;
+                colSetTemperature.Tag = -118; colSetTemperature.Width = 118;
+                colSetVoltage.Tag = -78; colSetVoltage.Width = 78;
+                colSetCurrent.Tag = -88; colSetCurrent.Width = 88;
                 colLoadText.Tag = -58; colLoadText.Width = 58;
-                colDurationText.Tag = -72; colDurationText.Width = 72;
+                colDurationText.Tag = -82; colDurationText.Width = 82;
                 colStatus.Tag = -78; colStatus.Width = 78;
+                colResultText.Tag = -66; colResultText.Width = 66;
             }
             _kpis.AddRange(new[] { statCard1, statCard2, statCard3, statCard4, statCard5, statCard6 });
             WireEvents();
@@ -93,10 +97,22 @@ namespace XXT.UI.Dialogs
             if (IsDisposed) return;
             try
             {
-                if (InvokeRequired) BeginInvoke(new Action(RefreshData));
-                else RefreshData();
+                if (InvokeRequired)
+                {
+                    // 合并高频刷新请求，避免界面繁忙时消息队列堆积导致卡顿
+                    if (System.Threading.Interlocked.Exchange(ref _refreshQueued, 1) == 1) return;
+                    BeginInvoke(new Action(delegate
+                    {
+                        System.Threading.Interlocked.Exchange(ref _refreshQueued, 0);
+                        if (!IsDisposed) RefreshData();
+                    }));
+                }
+                else
+                {
+                    RefreshData();
+                }
             }
-            catch { }
+            catch { System.Threading.Interlocked.Exchange(ref _refreshQueued, 0); }
         }
 
         private void Unload()

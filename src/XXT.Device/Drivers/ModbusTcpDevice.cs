@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -325,6 +325,7 @@ namespace XXT.Device
         private readonly ModbusOptions _opt;
         private readonly ModbusTcpMaster _master;
         private bool _opened;
+        private DateTime _retryAfterUtc = DateTime.MinValue;
 
         public ModbusTcpDevice(DeviceConfig config) : base(config)
         {
@@ -335,8 +336,17 @@ namespace XXT.Device
 
         protected override void OnOpen()
         {
-            _master.Connect();
+            try
+            {
+                _master.Connect();
+            }
+            catch
+            {
+                _retryAfterUtc = DateTime.UtcNow.AddSeconds(3);
+                throw;
+            }
             _opened = true;
+            _retryAfterUtc = DateTime.MinValue;
             PublishStaticMetrics();
         }
 
@@ -355,8 +365,19 @@ namespace XXT.Device
         {
             if (!_opened)
             {
-                _master.Connect();
-                _opened = true;
+                // 设备通讯失败后短时间内跳过重连，避免每次轮询都阻塞等待连接超时（拖慢整个刷新周期与界面）
+                if (DateTime.UtcNow < _retryAfterUtc) return;
+                try
+                {
+                    _master.Connect();
+                    _opened = true;
+                    _retryAfterUtc = DateTime.MinValue;
+                }
+                catch
+                {
+                    _retryAfterUtc = DateTime.UtcNow.AddSeconds(3);
+                    throw;
+                }
             }
             try
             {
@@ -381,6 +402,7 @@ namespace XXT.Device
             catch
             {
                 _opened = false;
+                _retryAfterUtc = DateTime.UtcNow.AddSeconds(3);
                 _master.Close();
                 throw;
             }

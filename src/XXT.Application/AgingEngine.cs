@@ -371,7 +371,7 @@ namespace XXT.Application
             {
                 // 上一步结束：按上一步的限值汇总判定（每步限值可不同）
                 var prevStep = c.Steps != null && c.StepIndex >= 0 && c.StepIndex < c.Steps.Count ? c.Steps[c.StepIndex] : null;
-                var prevReason = FinalizeStep(c, prevStep, IsChamberActive(c));
+                var prevReason = FinalizeStep(c, prevStep);
                 if (!string.IsNullOrEmpty(prevReason))
                 {
                     FailChannel(c, now, "步骤 " + (prevStep.Index + 1) + " " + prevStep.Name + "：" + prevReason);
@@ -399,7 +399,8 @@ namespace XXT.Application
                 // 偶发超温尖峰：用于演示判定为不良的场景
                 if (_settings.GetBool("DemoFaultInjection", true) && _rnd.NextDouble() < 0.0008 && c.ElapsedSeconds > 5)
                 {
-                    c.CurrentTemp = target + c.Tolerance + 0.8 + _rnd.NextDouble();
+                    // 按整体工艺上限（配方最高设定温度 + 公差）注入超温尖峰，确保低恒温步也能演示不良判定
+                    c.CurrentTemp = ProcessTempLimit(c) + 0.8 + _rnd.NextDouble();
                     c.Message = "温度超出上限";
                 }
             }
@@ -438,10 +439,10 @@ namespace XXT.Application
             }
             c.Progress = Math.Min(99.9, c.ElapsedSeconds * 100.0 / c.DurationSeconds);
 
-            // 硬超温保护：超过工艺上限 + 5℃ 立即停止并报警（仅接入温箱时）
+            // 硬超温保护：超过整体工艺上限（配方最高设定温度 + 公差）+ 5℃ 立即停止并报警（仅接入温箱时）
             if (chamberActive)
             {
-                var hardLimit = StepSetTemp(c, step) + c.Tolerance + 5.0;
+                var hardLimit = ProcessTempLimit(c) + 5.0;
                 if (c.CurrentTemp > hardLimit)
                 {
                     c.CurrentTemp = Math.Round(c.CurrentTemp, 2);
@@ -455,7 +456,7 @@ namespace XXT.Application
             if (step != null && step.Source != null)
             {
                 var violation = JudgementService.CheckSample(step.Source, c.CurrentTemp, c.MeasuredHumidity, c.MeasuredVoltage, c.MeasuredCurrent,
-                    chamberActive && c.SampleCount > 0, c.HasHumidity, c.HasVoltage, c.HasCurrent, c.Tolerance);
+                    chamberActive && c.SampleCount > 0, c.HasHumidity, c.HasVoltage, c.HasCurrent, ProcessTempLimit(c));
                 if (!string.IsNullOrEmpty(violation))
                 {
                     FailChannel(c, now, "步骤 " + (step.Index + 1) + " " + step.Name + "：" + violation);
@@ -498,17 +499,17 @@ namespace XXT.Application
             var tempOk = true;
             if (chamberActive)
             {
-                var limit = StepMaxSetTemp(c) + c.Tolerance;
+                var limit = ProcessTempLimit(c);
                 tempOk = maxTemp <= limit + 0.01 && !c.TempExceeded && maxTemp < limit + 5.0;
                 if (!tempOk && failReasons.Count == 0)
                 {
-                    failReasons.Add("温度最高 " + maxTemp.ToString("0.0") + "℃ 超过上限 " + limit.ToString("0.0") + "℃");
+                    failReasons.Add("温度最高 " + maxTemp.ToString("0.0") + "℃ 超过工艺上限 " + limit.ToString("0.0") + "℃");
                 }
             }
 
             // 最后一步结束汇总判定（按该步骤限值：电压/电流/湿度极值 + 该步是否要求已点亮）
             var lastStep = c.Steps != null && c.StepIndex >= 0 && c.StepIndex < c.Steps.Count ? c.Steps[c.StepIndex] : null;
-            var finalReason = FinalizeStep(c, lastStep, chamberActive);
+            var finalReason = FinalizeStep(c, lastStep);
             if (!string.IsNullOrEmpty(finalReason) && !failReasons.Contains(finalReason)) failReasons.Add(finalReason);
 
             var pass = tempOk && failReasons.Count == 0;
@@ -602,28 +603,18 @@ namespace XXT.Application
             catch { return string.Empty; }
         }
 
-        /// <summary>按步骤限值汇总本步极值与点亮要求：返回 null 表示本步通过，否则返回不良原因。</summary>
-        private static string FinalizeStep(ChannelRuntime c, StepRuntime step, bool chamberActive)
+        /// <summary>
+        /// 按步骤限值汇总本步电压/电流/湿度极值与点亮要求：返回 null 表示本步通过，否则返回不良原因。
+        /// 温度上限不按单步设定判定，统一按整个配方的最高设定温度（整体工艺上限）在采样时与结束时判定，避免步骤切换/升降温过渡误报。
+        /// </summary>
+        private static string FinalizeStep(ChannelRuntime c, StepRuntime step)
         {
             if (c == null || step == null || step.Source == null) return null;
-            var reason = JudgementService.CheckFinal(step.Source,
+            return JudgementService.CheckFinal(step.Source,
                 step.MinVoltage == double.MaxValue ? 0 : step.MinVoltage, step.MaxVoltage == double.MinValue ? 0 : step.MaxVoltage,
                 step.MinCurrent == double.MaxValue ? 0 : step.MinCurrent, step.MaxCurrent == double.MinValue ? 0 : step.MaxCurrent,
                 step.MinHumidity == double.MaxValue ? 0 : step.MinHumidity, step.MaxHumidity == double.MinValue ? 0 : step.MaxHumidity,
                 step.CountV > 0, step.CountI > 0, step.CountHum > 0, c.LitState == "已点亮");
-            if (!string.IsNullOrEmpty(reason)) return reason;
-            // 本步骤温度汇总：最高温度不得超过「本步设定温度 + 配方温度公差」
-            if (chamberActive && step.SetTemperature > 0 && step.CountTemp > 0)
-            {
-                var limit = step.SetTemperature + c.Tolerance;
-                if (step.MaxTemp > limit + 0.01)
-                {
-                    var inv = CultureInfo.InvariantCulture;
-                    return "温度最高 " + step.MaxTemp.ToString("0.0", inv) + "℃ 超过上限 " + limit.ToString("0.0", inv)
-                           + "℃（设定 " + step.SetTemperature.ToString("0.0", inv) + "℃ + 公差 " + c.Tolerance.ToString("0.0", inv) + "℃）";
-                }
-            }
-            return null;
         }
 
         private void FaultInternal(ChannelRuntime c, string message, AlarmLevel level)
@@ -659,13 +650,19 @@ namespace XXT.Application
             return c.TargetTemp > 0 ? c.TargetTemp : 25;
         }
 
-        /// <summary>整个配方所有步骤中的最高设定温度（仅用于整段结束时复核温度上限，配方目标温度不参与覆盖步骤）。</summary>
+        /// <summary>整个配方所有步骤中的最高设定温度（配方目标温度不参与覆盖步骤）。</summary>
         private static double StepMaxSetTemp(ChannelRuntime c)
         {
             if (c.Steps == null || c.Steps.Count == 0) return c.TargetTemp > 0 ? c.TargetTemp : 25;
             var max = double.MinValue;
             foreach (var s in c.Steps) if (s.SetTemperature > max) max = s.SetTemperature;
             return max > 0 ? max : (c.TargetTemp > 0 ? c.TargetTemp : 25);
+        }
+
+        /// <summary>整体工艺上限（℃）：按配方所有步骤中的最高设定温度 + 配方温度公差，而非当前步骤的设定温度。</summary>
+        private static double ProcessTempLimit(ChannelRuntime c)
+        {
+            return StepMaxSetTemp(c) + c.Tolerance;
         }
 
         private void StartInternal(ChannelRuntime c, string sn, Recipe recipe, string message, string operatorName, string workOrder)
@@ -2558,10 +2555,10 @@ namespace XXT.Application
                 detail.MinTemp = Math.Round(minTemp, 1);
                 detail.AvgTemp = Math.Round(avg, 1);
                 detail.Tolerance = c.Tolerance;
-                var curStep = CurrentStep(c);
-                var curSet = StepSetTemp(c, curStep);
-                detail.UpperLimit = Math.Round(curSet + c.Tolerance, 1);
-                detail.HardLimit = Math.Round(curSet + c.Tolerance + 5.0, 1);
+                // 工艺上限/硬限按整个配方的最高设定温度计算（不随当前步骤设定温度变化）
+                var processLimit = ProcessTempLimit(c);
+                detail.UpperLimit = Math.Round(processLimit, 1);
+                detail.HardLimit = Math.Round(processLimit + 5.0, 1);
                 detail.SampleCount = c.SampleCount;
                 detail.StartTime = c.StartTime == default(DateTime) ? (DateTime?)null : c.StartTime;
                 detail.EndTime = c.EndTime;
@@ -2635,7 +2632,7 @@ namespace XXT.Application
                     var canDevices = _devices.DevicesOf(DeviceCategory.CanBus);
                     if (canDevices.Count > 0)
                     {
-                        detail.CanStatusText = string.Join(" / ", canDevices.Select(d => d.Name + "（" + DisplayNames.Of(d.State) + "）"));
+                        detail.CanStatusText = string.Join(" / ", canDevices.Select(d => d.Name + (Localization.IsEnglish ? " (" : "（") + DisplayNames.Of(d.State) + (Localization.IsEnglish ? ")" : "）")));
                     }
                     else
                     {

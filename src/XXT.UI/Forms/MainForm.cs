@@ -49,6 +49,8 @@ namespace XXT.UI.Forms
         public MainForm()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             WireEvents();
             _clockTimer = new Timer { Interval = 1000 };
             _clockTimer.Tick += delegate { UpdateClock(); };
@@ -281,7 +283,7 @@ namespace XXT.UI.Forms
             _lblClock.SetBounds(_btnLang.Left - 8 - clockWidth, 0, clockWidth, h);
             _chipStatus.SetBounds(_lblClock.Left - 8 - 112, 6, 112, 22);
 
-            _lblBrand.SetBounds(12, 0, 240, h);
+            _lblBrand.SetBounds(36, 0, 206, h);
             _lblStation.SetBounds(250, 0, Math.Max(60, _chipStatus.Left - 262), h);
         }
 
@@ -313,9 +315,9 @@ namespace XXT.UI.Forms
 
         private void ApplyLanguageChrome()
         {
-            Text = Localization.T(_services.Settings.SystemName);
-            _lblBrand.Text = Localization.T(_services.Settings.SystemName);
-            _lblStation.Text = Localization.T(_services.Settings.StationName);
+            Text = _services.Settings.SystemName;
+            _lblBrand.Text = _services.Settings.SystemName;
+            _lblStation.Text = _services.Settings.StationName;
             _lblUser.Text = _user.DisplayName + " · " + _user.UserName + (Localization.IsEnglish ? " (" : "（") + DisplayNames.Of(_user.Role) + (Localization.IsEnglish ? ")" : "）");
             _btnLogout.Text = Localization.T("注销");
             _btnLang.Text = Localization.IsEnglish ? "中文" : "EN";

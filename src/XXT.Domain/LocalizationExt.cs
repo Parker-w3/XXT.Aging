@@ -55,6 +55,15 @@ namespace XXT.Domain
             return result;
         }
 
+        /// <summary>运行日志整行翻译：保留 [时间] [级别] 前缀，仅翻译正文。</summary>
+        public static string TrLogLine(string line)
+        {
+            if (string.IsNullOrEmpty(line) || !IsEnglish) return line ?? string.Empty;
+            var m = Regex.Match(line, @"^(\[[0-9:]+\]\s*\[[A-Z]+\]\s*)(.*)$");
+            if (!m.Success) m = Regex.Match(line, @"^([0-9:]+\s+\[[A-Z]+\]\s*)(.*)$");
+            return m.Success ? m.Groups[1].Value + Tr(m.Groups[2].Value) : Tr(line);
+        }
+
         private static string TranslateCore(string zh)
         {
             string en;
@@ -179,7 +188,6 @@ namespace XXT.Domain
 
             // ---------- 配方编辑 / 校验 ----------
             M("请先在表格中选中要设置的步骤。", "Select a step in the table first.");
-            M("恒温老化", "Constant Temp Aging");
             M("不判定", "Not Judged");
             M("格式错误", "Format error");
             M("请填写配方名称。", "Enter recipe name.");
@@ -438,6 +446,9 @@ namespace XXT.Domain
             M("运行秒", "Elapsed (s)");
             M("老化测试报表_", "AgingReport_");
             M("开", "On");
+            M("virtual（可留空）", "virtual (optional)");
+            M("超温保护", "Over-temp protection");
+            M("驱动参数需为 JSON 对象，例如 {\"unitId\":1}。", "Driver parameters must be a JSON object, e.g. {\"unitId\":1}.");
             M("关", "Off");
             M("仿真", "Simulation");
             M("PLC 控制器", "PLC Controller");
@@ -464,6 +475,122 @@ namespace XXT.Domain
             M("拉载", "Load");
             M("状态", "Status");
             M("校验通过", "Check passed");
+            M("实测温度(℃)", "Measured Temp (℃)");
+            M("目标温度(℃)", "Target Temp (℃)");
+            M("设定电压(V)", "Set Voltage (V)");
+            M("设定电流(A)", "Set Current (A)");
+            M("负载", "Load");
+            M("实测湿度(%RH)", "Measured Humidity (%RH)");
+            M("实测电压(V)", "Measured Voltage (V)");
+            M("实测电流(A)", "Measured Current (A)");
+            M("点亮状态", "Lit Status");
+            M("电池电压(V)", "Battery Voltage (V)");
+            M("工作电流(A)", "Working Current (A)");
+            M("产品温度(℃)", "Product Temp (℃)");
+            M("工作状态", "Work State");
+            M("故障码", "Fault Code");
+            M("电池电压", "Battery Voltage");
+            M("工作电流", "Working Current");
+            M("产品温度", "Product Temp");
+            M("工作状态", "Work State");
+            M("放电中", "Discharging");
+            M("测试完成，等待下一轮", "Test complete, waiting for next round");
+            M("故障恢复，重新待机", "Fault recovered, back to standby");
+            M("自动开始老化", "Auto start aging");
+            // ---------- 补充：限值弹窗 / CAN 时机 / 设备指标 / 设置页 / 示例数据 ----------
+            M("判定限值", "Judgment Limits");
+            M("要求点亮", "Require Lit");
+            M("电压下限 (V)", "Min Voltage (V)");
+            M("电压上限 (V)", "Max Voltage (V)");
+            M("电流下限 (A)", "Min Current (A)");
+            M("电流上限 (A)", "Max Current (A)");
+            M("温度下限 (℃)", "Min Temp (℃)");
+            M("温度上限 (℃)", "Max Temp (℃)");
+            M("湿度下限 (%RH)", "Min Humidity (%RH)");
+            M("湿度上限 (%RH)", "Max Humidity (%RH)");
+            M("进入步骤时", "On Step Enter");
+            M("每个周期", "Every Cycle");
+            M("离开步骤时", "On Step Exit");
+            // 设备指标名称
+            M("连接", "Connection");
+            M("机架/槽位", "Rack/Slot");
+            M("读取", "Reads");
+            M("写入", "Writes");
+            M("适配器", "Adapter");
+            M("接收帧", "RX Frames");
+            M("发送帧", "TX Frames");
+            M("信号定义", "Signals");
+            M("回读通道", "Readback Ch");
+            M("解码异常", "Decode Errors");
+            M("采集方式", "Acquisition");
+            M("采集通道", "Channels");
+            M("传输", "Transport");
+            M("型号", "Model");
+            M("控制方式", "Control");
+            M("选通通道", "Selected");
+            M("指示灯", "LED");
+            M("温度", "Temp");
+            M("设定温度", "Temp Set");
+            M("电压", "Voltage");
+            M("电流", "Current");
+            M("功率", "Power");
+            M("心跳", "Heartbeat");
+            M("通讯延迟", "Latency");
+            M("通讯端点", "Endpoint");
+            M("DI 点数", "DI Points");
+            // 设备指标取值与单位
+            M("已连接", "Connected");
+            M("仿真 S7 PLC", "Simulated S7 PLC");
+            M("开启", "On");
+            M("无", "None");
+            M("绿色", "Green");
+            M("黄色", "Yellow");
+            M("Modbus TCP 线圈", "Modbus TCP Coil");
+            M("仿真采集（1Hz 级）", "Simulation (1Hz)");
+            M("Modbus TCP 轮询", "Modbus TCP Polling");
+            M("仿真 CAN（按通道生成回读数据）", "Simulated CAN (per-channel readback)");
+            M("次", "times");
+            M("帧", "frames");
+            M("项", "items");
+            M("点", "bits");
+            M("个", "ch");
+            M("路", "ch");
+            // 设置页精简英文（避免控件文字过长被遮挡）
+            M("温湿箱", "Chamber");
+            M("系统名称", "System Name");
+            M("站点名称", "Station Name");
+            M("基本设置", "General");
+            M("通道布局", "Channel Layout");
+            M("库位数", "Cabinets");
+            M("每库位行数", "Rows / Cabinet");
+            M("每库位列数", "Cols / Cabinet");
+            M("运行参数", "Run Parameters");
+            M("模拟模式", "Simulation");
+            M("自动演示", "Auto Demo");
+            M("刷新间隔 (ms)", "Refresh (ms)");
+            M("数据维护", "Data Maintenance");
+            M("保留天数", "Retention");
+            M("清理过期数据", "Clean Old");
+            M("采样间隔 (ms)", "Sample (ms)");
+            M("CSV 保存目录", "CSV Folder");
+            M("MES 模式", "MES Mode");
+            M("MES 地址", "MES Address");
+            M("扫码上料", "Scan Load");
+            M("扫码校验", "Scan Check");
+            M("前工序校验", "Prev. Process");
+            M("人员资质校验", "Operator");
+            M("启动测试", "Start Test");
+            M("启动再校验", "Start Check");
+            M("补查工单", "Work Order");
+            M("测试完成", "Finish");
+            M("上传数据", "Data Upload");
+            M("过站确认", "Pass Station");
+            M("上传文件", "File Upload");
+            M("异常策略", "Error Policy");
+            M("通讯异常放行", "On Comm Err");
+            M("测试连接", "Test Conn.");
+            M("交互记录", "MES Log");
+            // 示例数据专有名词
         }
 
         private static void AddRules()
@@ -493,6 +620,7 @@ namespace XXT.Domain
             R(@"^连续顺延上料成功：(.+) → (.+)；库位 ([A-Z]+) 已满；配方：(.+)。$", "Sequential loaded: $1 -> $2; cabinet $3 is full; recipe: $4.");
             R(@"^连续顺延上料成功：(.+) → (.+)；库位 ([A-Z]+) 已满。$", "Sequential loaded: $1 -> $2; cabinet $3 is full.");
             R(@"^库位 ([A-Z]+) 第 (\d+) 行第 (\d+) 列（(.+)）$", "Cabinet $1 Row $2 Col $3 ($4)");
+            R(@"^库位 ([A-Z]+) 第 (\d+) 行第 (\d+) 列$", "Cabinet $1 Row $2 Col $3");
             R(@"^位置码格式无效：(.*)（示例：A-01、A01 或 A101）$", "Invalid position code: $1 (e.g. A-01, A01 or A101)");
             R(@"^位置码格式无效：(.*)$", "Invalid position code: $1");
             R(@"^位置码位号无效：(.*)$", "Invalid position number: $1");
@@ -547,10 +675,10 @@ namespace XXT.Domain
             R(@"^已清理 (\d+) 条过期测试记录。$", "Cleaned $1 expired test records.");
             R(@"^确认清理 (\d+) 天之前的测试记录？此操作不可恢复。$", "Clean test records older than $1 days? This cannot be undone.");
             R(@"^确认删除设备「(.*)」及其配置？删除后对应驱动将不再加载。$", "Delete device \"$1\" and its config? The driver will no longer be loaded.");
-            Rf(@"^设备「(.*)」已保存并重新加载驱动（当前状态：(.*)）。$", m => "Device \"$1\" saved and driver reloaded (status: " + Tr(m.Groups[2].Value) + ").");
+            Rf(@"^设备「(.*)」已保存并重新加载驱动（当前状态：(.*)）。$", m => "Device \"" + m.Groups[1].Value + "\" saved and driver reloaded (status: " + Tr(m.Groups[2].Value) + ").");
             R(@"^设备「(.*)」配置已更新并重新加载驱动。$", "Device \"$1\" config updated and driver reloaded.");
             Rf(@"^设备「(.*)」当前状态：(.*)\n(.*)$", m => "Device \"" + m.Groups[1].Value + "\" status: " + Tr(m.Groups[2].Value) + "\n" + m.Groups[3].Value);
-            Rf(@"^设备「(.*)」已执行打开操作，当前状态：(.*)$", m => "Device \"$1\" opened, current status: " + Tr(m.Groups[2].Value));
+            Rf(@"^设备「(.*)」已执行打开操作，当前状态：(.*)$", m => "Device \"" + m.Groups[1].Value + "\" opened, current status: " + Tr(m.Groups[2].Value));
             R(@"^确认删除配方「(.*)」？删除后不可恢复。$", "Delete recipe \"$1\"? This cannot be undone.");
             R(@"^账号「(.*)」密码已重置。$", "Password reset for account \"$1\".");
             R(@"^已导出到：\n(.*)$", "Exported to:\n$1");
@@ -630,6 +758,8 @@ namespace XXT.Domain
             R(@"^湿度最低 ([\d.]+)%RH 低于下限 ([\d.]+)%RH$", "Min humidity $1%RH below lower limit $2%RH");
             R(@"^湿度 ([\d.]+)%RH 超过上限 ([\d.]+)%RH$", "Humidity $1%RH exceeds upper limit $2%RH");
             R(@"^湿度 ([\d.]+)%RH 低于下限 ([\d.]+)%RH$", "Humidity $1%RH below lower limit $2%RH");
+            R(@"^温度最高 ([\d.]+)℃ 超过工艺上限 ([\d.]+)℃$", "Max temp $1℃ exceeds process limit $2℃");
+            R(@"^温度 ([\d.]+)℃ 超过工艺上限 ([\d.]+)℃$", "Temp $1℃ exceeds process limit $2℃");
             R(@"^温度最高 ([\d.]+)℃ 超过上限 ([\d.]+)℃（设定 ([\d.]+)℃ \+ 公差 ([\d.]+)℃）$", "Max temp $1℃ exceeds upper limit $2℃ (set $3℃ + tolerance $4℃)");
             R(@"^温度最高 ([\d.]+)℃ 超过上限 ([\d.]+)℃$", "Max temp $1℃ exceeds upper limit $2℃");
             R(@"^温度 ([\d.]+)℃ 超过上限 ([\d.]+)℃（设定 ([\d.]+)℃ \+ 公差 ([\d.]+)℃）$", "Temp $1℃ exceeds upper limit $2℃ (set $3℃ + tolerance $4℃)");
@@ -722,6 +852,8 @@ namespace XXT.Domain
             R(@"^删除设备配置: (.*)$", "Device config deleted: $1");
             R(@"^设备已全部打开，共 (\d+) 台。$", "All devices opened: $1 total.");
             R(@"^打开设备异常: (.*)$", "Open device error: $1");
+            Rf(@"^未注册的设备驱动: \(空配置\)$", m => "Unregistered device driver: (null config)");
+            Rf(@"^未注册的设备驱动: (.+?)，设备: (.+)$", m => "Unregistered device driver: " + m.Groups[1].Value + ", device: " + m.Groups[2].Value);
             R(@"^未注册的设备驱动: (.*)$", "Unregistered device driver: $1");
             R(@"^设备打开失败: (.*)$", "Device open failed: $1");
             R(@"^设备关闭异常: (.*)$", "Device close error: $1");
@@ -730,14 +862,34 @@ namespace XXT.Domain
             R(@"^PLC 通讯已恢复。$", "PLC communication recovered.");
             R(@"^PLC 报警已恢复: (.*)$", "PLC alarm cleared: $1");
             R(@"^报警写库失败: (.*)$", "Save alarm failed: $1");
-            Rf(@"^\[报警\]\[(.*?)\] (.*)$", m => "[Alarm][" + m.Groups[1].Value + "] " + Tr(m.Groups[2].Value));
+            Rf(@"^\[报警\]\[(.*?)\] (.*)$", m => "[Alarm][" + Tr(m.Groups[1].Value) + "] " + Tr(m.Groups[2].Value));
             R(@"^报警已确认 Id=(\d+)，确认人: (.*)$", "Alarm acknowledged Id=$1 by $2");
             R(@"^已确认全部报警，共 (\d+) 条，确认人: (.*)$", "All alarms acknowledged: $1 records, by $2");
+            R(@"^\[设备调试\] 重新打开设备 (.*)$", "[Debug] Reopen device $1");
+            Rf(@"^\[设备调试\] (.+?) 指令 (.+?) → (.*)$", m => "[Debug] " + m.Groups[1].Value + " command " + m.Groups[2].Value + " -> " + Tr(m.Groups[3].Value));
             R(@"^\[设备调试\] (.*)$", "[Debug] $1");
-            R(@"^\[MES\] 模拟连接成功: (.*)$", "[MES] Simulated connection OK: $1");
+            R(@"^CAN 仿真回读已启用（(.+)）：按通道生成产品数据。$", "CAN simulated readback enabled ($1): per-channel product data generated.");
+            Rf(@"^\[MES\] 模拟连接成功: (.*)$", m => "[MES] Simulated connection OK: " + Tr(m.Groups[1].Value));
             R(@"^\[MES\] 模拟登录成功: (.*)$", "[MES] Simulated login OK: $1");
-            R(@"^\[MES\] 模拟上转载具测试数据: (.*)$", "[MES] Simulated test data upload: $1");
-            R(@"^\[MES\] 模拟上传文件: (.*)$", "[MES] Simulated file upload: $1");
+            Rf(@"^\[MES\] 模拟上转载具测试数据: (.+?) 结果=(.+) \(累计 (\d+) 条\)$", m => "[MES] Simulated test data upload: " + m.Groups[1].Value + " result=" + m.Groups[2].Value + " (" + m.Groups[3].Value + " total)");
+            R(@"^\[MES\] 模拟上传文件: (.+) / (.+) \((\d+) 字节\)$", "[MES] Simulated file upload: $1 / $2 ($3 bytes)");
+            R(@"^已连接 (.+)$", "Connected $1");
+            R(@"^串口 (.+)$", "Serial $1");
+            R(@"^温度波动超出阈值：目标 ([\d.]+)℃，实际 ([\d.]+)℃$", "Temp fluctuation exceeds threshold: target $1℃, actual $2℃");
+            R(@"^通道 (.+)（(.+)）超温报警，已自动停止测试$", "Channel $1 ($2) over-temp alarm, test auto-stopped");
+            R(@"^模拟 MES 连接成功，工位 (.+) 已上线$", "Simulated MES connected, station $1 online");
+            R(@"^输出电压偏差 ([\d.]+)V，超出允许范围$", "Output voltage deviation $1V out of allowed range");
+            R(@"^通道 (.+)（(.+)）超温保护动作: 实测 ([\d.]+)℃ 超过上限 ([\d.]+)℃$", "Channel $1 ($2) over-temp protection: measured $3℃ exceeds upper limit $4℃");
+            R(@"^\[MES\] 通道 (.+) 已调用过站接口: (.+?) / (.+)$", "[MES] Channel $1 called pass-station API: $2 / $3");
+            R(@"^\[MES\] 条码校验通讯异常，按放行策略继续: (.*)$", "[MES] Barcode check comm error, continue per policy: $1");
+            R(@"^\[MES\] 前工序校验通讯异常，按放行策略继续: (.*)$", "[MES] Previous process check comm error, continue per policy: $1");
+            R(@"^\[MES\] 人员认证通讯异常，按放行策略继续: (.*)$", "[MES] Operator cert comm error, continue per policy: $1");
+            R(@"^\[MES\] 校验异常，按放行策略继续: (.*)$", "[MES] Check error, continue per policy: $1");
+            R(@"^\[MES\] 补查工单未返回（继续流程）: (.*)$", "[MES] Work order not returned (continue): $1");
+            R(@"^\[MES\] 读取产品 CSV 失败，改上传摘要文件: (.*)$", "[MES] Read product CSV failed, upload summary instead: $1");
+            R(@"^\[MES\]\[Sajet\] 登录响应: (.*)$", "[MES][Sajet] Login response: $1");
+            R(@"^\[MES\] 模拟登录成功: (.*)$", "[MES] Simulated login OK: $1");
+            R(@"^\[MES\] 预览上传文件: (.*)$", "[MES] Preview file upload: $1");
             R(@"^\[MES\] (.*)$", "[MES] $1");
             R(@"^设备 (.+) 打开失败: (.*)$", "Device $1 open failed: $2");
             R(@"^CAN 设备已打开: (.*)$", "CAN device opened: $1");
@@ -753,7 +905,7 @@ namespace XXT.Domain
             R(@"^当前账号权限不足，无法访问「(.*)」。$", "Permission denied: cannot access \"$1\".");
             R(@"^库位 ([A-Z]+)$", "Cabinet $1");
             R(@"^通道 (.+) · 位置码 (.+)$", "Channel $1 · Position Code $2");
-            R(@"^通道 (.+)$", "Channel $1");
+            R(@"^通道 ([A-Za-z0-9]+)$", "Channel $1");
             R(@"^第 (\d+) 行 第 (\d+) 列 · (.+)$", "Row $1 Col $2 · $3");
             R(@"^步骤 (\d+)$", "Step $1");
             R(@"^工单=(.*?)，机型=(.*)$", "WO=$1, Model=$2");
@@ -780,9 +932,9 @@ namespace XXT.Domain
             R(@"^CSV 文件 \(\*\.csv\)\|\*\.csv$", "CSV files (*.csv)|*.csv");
             R(@"^程序文件 \(\*\.xprog\.json;\*\.json\)\|\*\.xprog\.json;\*\.json$", "Program files (*.xprog.json;*.json)|*.xprog.json;*.json");
             R(@"^程序文件 \(\*\.xprog\.json\)\|\*\.xprog\.json$", "Program files (*.xprog.json)|*.xprog.json");
-            R(@"^\[MES\]\[(.*?)\] (.*?) -> 成功$", "[MES][$1] $2 -> OK");
+            Rf(@"^\[MES\]\[(.*?)\] (.*?) -> 成功$", m => "[MES][" + Tr(m.Groups[1].Value) + "] " + m.Groups[2].Value + " -> OK");
             Rf(@"^\[MES\]\[(.*?)\] (.*?) -> 成功[：:](.*)$", m => "[MES][" + Tr(m.Groups[1].Value) + "] " + m.Groups[2].Value + " -> OK: " + Tr(m.Groups[3].Value));
-            R(@"^\[MES\]\[(.*?)\] (.*?) -> 失败$", "[MES][$1] $2 -> Fail");
+            Rf(@"^\[MES\]\[(.*?)\] (.*?) -> 失败$", m => "[MES][" + Tr(m.Groups[1].Value) + "] " + m.Groups[2].Value + " -> Fail");
             Rf(@"^\[MES\]\[(.*?)\] (.*?) -> 失败[：:](.*)$", m => "[MES][" + Tr(m.Groups[1].Value) + "] " + m.Groups[2].Value + " -> Fail: " + Tr(m.Groups[3].Value));
             R(@"^前工序通过$", "Previous process passed");
             R(@"^条码校验通过$", "Barcode check passed");
@@ -805,7 +957,38 @@ namespace XXT.Domain
             R(@"^手动上传 MES$", "Manual MES Upload");
             R(@"^条码长度不符：配方「(.+)」要求 (\d+) 位，实际 (\d+) 位$", "Barcode length mismatch: recipe \"$1\" requires $2 chars, actual $3");
             Rf(@"^条码长度不符：配方「(.+)」要求 (\d+) 位，实际 (\d+) 位$", m => "Barcode length mismatch: recipe \"" + m.Groups[1].Value + "\" requires " + m.Groups[2].Value + " chars, actual " + m.Groups[3].Value);
+            R(@"^CAN 指令数据解析失败：(.*)$", "Parse CAN actions failed: $1");
             Rf(@"^产品码 (.+) 已在 (.+) (.+?)（(.+)），不能重复上料$", m => "Product code " + m.Groups[1].Value + " already in " + Tr(m.Groups[2].Value) + " " + m.Groups[3].Value + " (" + Tr(m.Groups[4].Value) + "), cannot load again");
+            // ---------- 补充：设备状态、SCPI、MES/设备异常、CSV、程序异常等日志 ----------
+            Rf(@"^设备状态变化: (.+) → (.+)$", m => "Device state changed: " + m.Groups[1].Value + " -> " + Tr(m.Groups[2].Value));
+            R(@"^在线待机$", "Online");
+            R(@"^运行中$", "Running");
+            R(@"^离线$", "Offline");
+            R(@"^故障$", "Fault");
+            R(@"^MES 连接测试: (.*)$", "MES connection test: $1");
+            R(@"^通道 (.+) MES 上传异常: (.*)$", "Channel $1 MES upload error: $2");
+            R(@"^创建产品数据 CSV 失败: (.*)$", "Create product CSV failed: $1");
+            R(@"^写入产品数据 CSV 失败: (.*)$", "Write product CSV failed: $1");
+            R(@"^设备状态事件异常: (.*)$", "Device state event error: $1");
+            Rf(@"^SCPI 电源已连接: (.+)（(.+)）$", m => "SCPI power connected: " + m.Groups[1].Value + " (" + Tr(m.Groups[2].Value) + ")");
+            R(@"^SCPI 电源连接失败: (.*)$", "SCPI power connect failed: $1");
+            R(@"^SCPI 发送失败: (.*)$", "SCPI send failed: $1");
+            R(@"^SCPI 查询失败: (.*)$", "SCPI query failed: $1");
+            R(@"^未处理的界面异常$", "Unhandled UI exception");
+            R(@"^未处理的异常: (.*)$", "Unhandled exception: $1");
+            R(@"^程序运行异常$", "Program runtime error");
+            R(@"^未处理的界面异常: (.*)$", "Unhandled UI exception: $1");
+            R(@"^程序运行异常: (.*)$", "Program runtime error: $1");
+            R(@"^查找记录对应 CSV 失败: (.*)$", "Find record CSV failed: $1");
+            R(@"^读取 CSV 目录失败: (.*)$", "Read CSV folder failed: $1");
+            R(@"^新增设备失败:?$", "Add device failed");
+            R(@"^编辑设备失败:?$", "Edit device failed");
+            R(@"^删除设备失败:?$", "Delete device failed");
+            R(@"^新增设备失败: (.*)$", "Add device failed: $1");
+            R(@"^编辑设备失败: (.*)$", "Edit device failed: $1");
+            R(@"^删除设备失败: (.*)$", "Delete device failed: $1");
+            R(@"^\(空上下文\)$", "(null context)");
+            R(@"^\(空配置\)$", "(null config)");
         }
     }
 }

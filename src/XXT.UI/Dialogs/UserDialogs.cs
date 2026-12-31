@@ -15,6 +15,8 @@ namespace XXT.UI.Dialogs
         public UserEditDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             WireEvents();
         }
@@ -128,6 +130,8 @@ namespace XXT.UI.Dialogs
         public PasswordDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             WireEvents();
         }
