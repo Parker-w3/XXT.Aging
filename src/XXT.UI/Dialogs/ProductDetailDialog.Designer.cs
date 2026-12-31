@@ -10,6 +10,7 @@ namespace XXT.UI.Dialogs
         private Panel panel1;
         private UILabel _lblTitle;
         private ChromeButton chromeButton1;
+        private System.Windows.Forms.PictureBox _picIcon;
         private RoundedPanel roundedPanel1;
         private UILabel _lblSn;
         private UILabel _lblPosition;
@@ -116,6 +117,7 @@ namespace XXT.UI.Dialogs
             this.panel1 = new Panel();
             this._lblTitle = new UILabel();
             this.chromeButton1 = new ChromeButton();
+            this._picIcon = new System.Windows.Forms.PictureBox();
             this.roundedPanel1 = new RoundedPanel();
             this._lblSn = new UILabel();
             this._lblPosition = new UILabel();
@@ -178,13 +180,19 @@ namespace XXT.UI.Dialogs
             this.panel1.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.panel1.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
             this.panel1.Size = new System.Drawing.Size(1280, 980);
+            this._picIcon.Name = "_picIcon";
+            this._picIcon.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
+            this._picIcon.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+            this._picIcon.Location = new System.Drawing.Point(9, 7);
+            this._picIcon.Size = new System.Drawing.Size(20, 20);
+            this._picIcon.TabStop = false;
             this._lblTitle.Name = "_lblTitle";
             this._lblTitle.Text = "产品详细数据";
             this._lblTitle.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.8F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._lblTitle.ForeColor = System.Drawing.Color.FromArgb(240, 243, 245);
             this._lblTitle.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
-            this._lblTitle.Location = new System.Drawing.Point(16, 0);
-            this._lblTitle.Size = new System.Drawing.Size(460, 34);
+            this._lblTitle.Location = new System.Drawing.Point(36, 0);
+            this._lblTitle.Size = new System.Drawing.Size(440, 34);
             this._lblTitle.StyleCustomMode = true;
             this.chromeButton1.Name = "chromeButton1";
             this.chromeButton1.Kind = XXT.UI.ChromeButtonKind.Close;
@@ -614,6 +622,7 @@ namespace XXT.UI.Dialogs
             this.uIButton1.RectColor = System.Drawing.Color.FromArgb(24, 73, 109);
             this.uIButton1.StyleCustomMode = true;
             this.Controls.Add(this.panel1);
+            this.panel1.Controls.Add(this._picIcon);
             this.panel1.Controls.Add(this._lblTitle);
             this.panel1.Controls.Add(this.chromeButton1);
             this.panel1.Controls.Add(this.roundedPanel1);

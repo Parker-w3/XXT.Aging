@@ -9,6 +9,7 @@ namespace XXT.UI.Dialogs
     {
         private UILabel uILabel1;
         private ChromeButton chromeButton1;
+        private System.Windows.Forms.PictureBox _picIcon;
         private UILabel uILabel2;
         private UITextBox _txtName;
         private UILabel uILabel3;
@@ -99,6 +100,7 @@ namespace XXT.UI.Dialogs
             this.SuspendLayout();
             this.uILabel1 = new UILabel();
             this.chromeButton1 = new ChromeButton();
+            this._picIcon = new System.Windows.Forms.PictureBox();
             this.uILabel2 = new UILabel();
             this._txtName = new UITextBox();
             this.uILabel3 = new UILabel();
@@ -151,13 +153,19 @@ namespace XXT.UI.Dialogs
             this.BackColor = System.Drawing.Color.White;
             this.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.KeyPreview = true;
+            this._picIcon.Name = "_picIcon";
+            this._picIcon.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
+            this._picIcon.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+            this._picIcon.Location = new System.Drawing.Point(9, 7);
+            this._picIcon.Size = new System.Drawing.Size(20, 20);
+            this._picIcon.TabStop = false;
             this.uILabel1.Name = "uILabel1";
             this.uILabel1.Text = "新增配方";
             this.uILabel1.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.8F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.uILabel1.ForeColor = System.Drawing.Color.FromArgb(240, 243, 245);
             this.uILabel1.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
-            this.uILabel1.Location = new System.Drawing.Point(16, 0);
-            this.uILabel1.Size = new System.Drawing.Size(420, 34);
+            this.uILabel1.Location = new System.Drawing.Point(36, 0);
+            this.uILabel1.Size = new System.Drawing.Size(400, 34);
             this.uILabel1.StyleCustomMode = true;
             this.chromeButton1.Name = "chromeButton1";
             this.chromeButton1.Kind = XXT.UI.ChromeButtonKind.Close;
@@ -581,6 +589,7 @@ namespace XXT.UI.Dialogs
             this.uIButton4.FillSelectedColor = System.Drawing.Color.FromArgb(30, 90, 134);
             this.uIButton4.RectColor = System.Drawing.Color.FromArgb(24, 73, 109);
             this.uIButton4.StyleCustomMode = true;
+            this.Controls.Add(this._picIcon);
             this.Controls.Add(this.uILabel1);
             this.Controls.Add(this.chromeButton1);
             this.Controls.Add(this.uILabel2);

@@ -21,6 +21,8 @@ namespace XXT.UI.Dialogs
         public MesLogDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             WireEvents();
         }

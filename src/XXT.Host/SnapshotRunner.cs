@@ -27,6 +27,8 @@ namespace XXT.Host
             var outDir = Path.Combine(exeDir, "preview");
             var tempRoot = Path.Combine(Path.GetTempPath(), "xxt_snapshot_data");
             var log = new List<string>();
+            var allLogs = new List<string>();
+            Logger.LogWritten += delegate(string line) { try { lock (allLogs) allLogs.Add(line); } catch { } };
             try
             {
                 if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
@@ -568,6 +570,98 @@ namespace XXT.Host
                     log.Add("ERR 29-32 en dialogs  " + ex.Message);
                 }
 
+                // 33-41. 英文界面：全部功能页与弹窗 + 运行时文本审计
+                var audit = new List<string>();
+                try
+                {
+                    var enPages = new[]
+                    {
+                        new[] { "recipes", "33_recipes_en.png" },
+                        new[] { "devices", "34_devices_en.png" },
+                        new[] { "capacity", "35_capacity_en.png" },
+                        new[] { "reports", "36_reports_en.png" },
+                        new[] { "alarms", "37_alarms_en.png" },
+                        new[] { "debug", "38_debug_en.png" },
+                        new[] { "users", "39_users_en.png" },
+                        new[] { "settings", "40_settings_en.png" }
+                    };
+                    foreach (var page in enPages)
+                    {
+                        main.SelectPage(page[0]);
+                        System.Windows.Forms.Application.DoEvents();
+                        Thread.Sleep(180);
+                        System.Windows.Forms.Application.DoEvents();
+                        Capture(main, Path.Combine(outDir, page[1]), log);
+                        AuditControls(main, page[0], audit);
+                    }
+                    using (var d = new UserEditDialog(null))
+                    {
+                        d.Show(); System.Windows.Forms.Application.DoEvents(); Thread.Sleep(100); System.Windows.Forms.Application.DoEvents();
+                        AuditControls(d, "UserEditDialog", audit);
+                        Capture(d, Path.Combine(outDir, "41_dialog_user_en.png"), log);
+                        d.Close();
+                    }
+                    using (var d = new DeviceEditDialog(null, services.Devices.DriverTypes))
+                    {
+                        d.Show(); System.Windows.Forms.Application.DoEvents(); Thread.Sleep(100); System.Windows.Forms.Application.DoEvents();
+                        AuditControls(d, "DeviceEditDialog", audit);
+                        Capture(d, Path.Combine(outDir, "42_dialog_device_en.png"), log);
+                        d.Close();
+                    }
+                    var enHud = services.Recipes.GetAll(true).FirstOrDefault(r => (r.Name ?? string.Empty).Contains("HUD"));
+                    if (enHud != null)
+                    {
+                        var stepCan = enHud.Steps.FirstOrDefault(st => !string.IsNullOrEmpty(st.CanActionsJson) && st.CanActionsJson != "[]");
+                        if (stepCan != null)
+                        {
+                            using (var d = new CanActionsDialog(stepCan.CanActionsJson, Localization.Tr("第 " + stepCan.Seq + " 步 · CAN 指令")))
+                            {
+                                d.Show(); System.Windows.Forms.Application.DoEvents(); Thread.Sleep(100); System.Windows.Forms.Application.DoEvents();
+                                AuditControls(d, "CanActionsDialog", audit);
+                                Capture(d, Path.Combine(outDir, "43_dialog_can_actions_en.png"), log);
+                                d.Close();
+                            }
+                            using (var d = new LimitsDialog(enHud, Localization.Tr("第 " + stepCan.Seq + " 步 · 判定限值")))
+                            {
+                                d.Show(); System.Windows.Forms.Application.DoEvents(); Thread.Sleep(100); System.Windows.Forms.Application.DoEvents();
+                                AuditControls(d, "LimitsDialog", audit);
+                                Capture(d, Path.Combine(outDir, "44_dialog_limits_en.png"), log);
+                                d.Close();
+                            }
+                        }
+                    }
+                    // 运行日志英文残留审计
+                    main.SelectPage("dashboard");
+                    System.Windows.Forms.Application.DoEvents();
+                    var logSnap = services.Engine.CurrentSnapshot();
+                    if (logSnap != null && logSnap.RecentRunLogs != null)
+                    {
+                        foreach (var rl in logSnap.RecentRunLogs)
+                        {
+                            var tr = Localization.Tr(rl.Message ?? string.Empty);
+                            if (HasCjk(tr)) audit.Add("LOG | " + tr);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Add("ERR 33-44 en pages  " + ex.Message);
+                }
+                // 全量运行日志英文残留审计（含启动、设备打开、轮询、启停、MES 等全部日志）
+                try
+                {
+                    lock (allLogs)
+                    {
+                        foreach (var raw in allLogs)
+                        {
+                            var tr = Localization.TrLogLine(raw);
+                            if (HasCjk(tr)) audit.Add("RAWFLOG | " + tr);
+                        }
+                    }
+                }
+                catch { }
+                try { File.WriteAllLines(Path.Combine(outDir, "en_audit.txt"), audit.Distinct().ToArray()); } catch { }
+
                 main.SuppressCloseConfirm = true;
                 main.Close();
                 login.Close();
@@ -628,6 +722,36 @@ namespace XXT.Host
             var info = services.Alarms.Raise(AlarmLevel.Info, "MES", "模拟 MES 连接成功，工位 AGING-01 已上线");
             services.Alarms.Raise(AlarmLevel.Warning, "直流电源 1#", "输出电压偏差 0.35V，超出允许范围");
             services.Alarms.Acknowledge(info.Id, "admin");
+        }
+
+        private static bool HasCjk(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (var ch in text) if (ch >= 0x4e00 && ch <= 0x9fff) return true;
+            return false;
+        }
+
+        private static void AuditControls(Control root, string prefix, List<string> audit)
+        {
+            if (root == null) return;
+            try
+            {
+                if (!string.IsNullOrEmpty(root.Text) && HasCjk(root.Text)) audit.Add(prefix + " | Text | " + root.Text.Replace("\r\n", " / ").Replace("\n", " / "));
+                var cb = root as ComboBox;
+                if (cb != null) foreach (var it in cb.Items) { var s = it as string; if (s != null && HasCjk(s)) audit.Add(prefix + " | Combo | " + s); }
+                var gv = root as DataGridView;
+                if (gv != null)
+                {
+                    foreach (DataGridViewColumn col in gv.Columns)
+                    {
+                        if (HasCjk(col.HeaderText)) audit.Add(prefix + " | Header | " + col.HeaderText);
+                        var cc = col as DataGridViewComboBoxColumn;
+                        if (cc != null) foreach (var it in cc.Items) { var s = it as string; if (s != null && HasCjk(s)) audit.Add(prefix + " | ComboCol | " + s); }
+                    }
+                }
+                foreach (Control c in root.Controls) AuditControls(c, prefix, audit);
+            }
+            catch { }
         }
 
         private static void Capture(Form form, string file, List<string> log)

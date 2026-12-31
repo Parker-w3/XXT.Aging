@@ -1,9 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>XXT.Host</RootNamespace>
     <AssemblyName>XXT.Aging</AssemblyName>
+    <!-- 软件图标（exe 文件图标 / 任务栏 / 快捷方式） -->
+    <ApplicationIcon>..\XXT.UI\Resources\ITC.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <!-- ZLG CAN 卡运行库（lib\zlgcan\zlgcan.dll + kerneldlls）复制到程序根目录，供 ZlgCanFd 驱动 P/Invoke 加载 -->

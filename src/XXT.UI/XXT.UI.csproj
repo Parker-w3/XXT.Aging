@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>XXT.UI</RootNamespace>
     <AssemblyName>XXT.UI</AssemblyName>
@@ -6,6 +6,10 @@
     <!-- 使用 VS 跨进程 WinForms 设计器，确保 *.Designer.cs 可直接在设计器中打开 -->
     <UseWinFormsOutOfProcDesigner>true</UseWinFormsOutOfProcDesigner>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- 应用图标：嵌入程序集，供各窗体 Icon / 自绘标题栏 / 品牌区统一加载 -->
+    <EmbeddedResource Include="Resources\ITC.ico" LogicalName="XXT.UI.Resources.ITC.ico" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="SunnyUI">
       <HintPath>..\..\lib\SunnyUI.dll</HintPath>

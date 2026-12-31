@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Reflection;
@@ -32,6 +32,7 @@ namespace XXT.UI
         private readonly Font _emptyFont;
         private readonly List<RunLogItem> _items = new List<RunLogItem>();
         private bool _rebuilding;
+        private int _lastLayoutWidth = -1;
 
         public RunLogFeed()
         {
@@ -147,7 +148,11 @@ namespace XXT.UI
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            if (Items.Count > 0) RebuildList();
+            // 仅宽度变化时重建（换行结果可能变化），避免尺寸事件与列表重建互相触发造成卡顿
+            var width = ClientSize.Width;
+            if (width == _lastLayoutWidth || _rebuilding || Items.Count == 0) return;
+            _lastLayoutWidth = width;
+            RebuildList();
         }
 
         protected override void OnMeasureItem(MeasureItemEventArgs e)

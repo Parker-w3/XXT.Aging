@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Windows.Forms;
 using XXT.Domain;
@@ -9,24 +10,91 @@ namespace XXT.UI
     public static class LocalizationUi
     {
         /// <summary>递归把控件上的中文文本（按钮/标签/列头/下拉项/水印）切换为当前语言；仅英文时转换。</summary>
+        /// <summary>设备指标取值显示：英文模式下翻译常见取值与单位（开启/关闭/无 等）。</summary>
+        public static string MetricDisplay(string value, string unit)
+        {
+            var v = value ?? string.Empty;
+            if (Localization.IsEnglish)
+            {
+                if (v == "开启") v = "On";
+                else if (v == "关闭") v = "Off";
+                else if (v == "无") v = "None";
+                else v = Localization.Tr(v);
+            }
+            var u = string.IsNullOrEmpty(unit) ? string.Empty : Localization.Tr(unit);
+            return string.IsNullOrEmpty(u) ? v : v + " " + u;
+        }
+
         public static void Apply(Control root)
         {
-            if (root == null || !Localization.IsEnglish) return;
-            ApplyControl(root);
-            foreach (Control c in root.Controls) Apply(c);
+            if (root == null) return;
+            // 无论当前语言如何，先为所有表格挂接数据错误抑制/格式化保护，避免下拉值不匹配等触发模态报错循环
+            HookGrids(root);
+            if (!Localization.IsEnglish) return;
+            ApplyEnglish(root);
         }
+
+        private static void ApplyEnglish(Control c)
+        {
+            ApplyControl(c);
+            foreach (Control child in c.Controls) ApplyEnglish(child);
+        }
+
+        /// <summary>为表格挂接单元格格式化翻译与数据错误抑制（幂等，可重复调用）。</summary>
+        public static void HookGrid(DataGridView gv)
+        {
+            if (gv == null) return;
+            try
+            {
+                gv.CellFormatting -= GridCellFormatting;
+                gv.CellFormatting += GridCellFormatting;
+                gv.DataError -= GridDataError;
+                gv.DataError += GridDataError;
+            }
+            catch { }
+        }
+
+        private static void HookGrids(Control root)
+        {
+            var gv = root as DataGridView;
+            if (gv != null) HookGrid(gv);
+            foreach (Control c in root.Controls) HookGrids(c);
+        }
+
+        private static readonly HashSet<string> RawUserProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Name", "Model", "Version", "RecipeName", "Sn", "Channel", "Operator", "UpdatedBy",
+            "DisplayName", "UserName", "Remark", "Address", "DriverType", "BarcodeRuleText"
+        };
 
         private static void GridCellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {
-            if (!Localization.IsEnglish || e.Value == null) return;
-            var s = e.Value as string;
-            if (string.IsNullOrEmpty(s)) return;
-            var tr = Localization.Tr(s);
-            if (tr != s)
+            try
             {
-                e.Value = tr;
-                e.FormattingApplied = true;
+                if (!Localization.IsEnglish || e.Value == null) return;
+                var grid = sender as DataGridView;
+                if (grid == null || e.ColumnIndex < 0 || e.ColumnIndex >= grid.Columns.Count) return;
+                if (grid.Name == "_gridCsv") return;
+                var col = grid.Columns[e.ColumnIndex];
+                if (col is DataGridViewComboBoxColumn) return;
+                // 用户可自定义的名称/备注等保持原样，不随界面语言翻译（避免列表与编辑弹窗名称不一致）
+                if (col.Name != "col_CanName" && RawUserProperties.Contains(col.DataPropertyName ?? string.Empty)) return;
+                var s = e.Value as string;
+                if (string.IsNullOrEmpty(s)) return;
+                var tr = Localization.Tr(s);
+                if (tr != s)
+                {
+                    e.Value = tr;
+                    e.FormattingApplied = true;
+                }
             }
+            catch { }
+        }
+
+        private static void GridDataError(object sender, DataGridViewDataErrorEventArgs e)
+        {
+            // 抑制 DataGridView 默认模态错误弹窗（下拉值/格式转换等局部异常不影响界面使用）
+            try { e.ThrowException = false; } catch { }
         }
 
         private static void ApplyControl(Control c)
@@ -42,8 +110,6 @@ namespace XXT.UI
                 var gv = c as DataGridView;
                 if (gv != null)
                 {
-                    gv.CellFormatting -= GridCellFormatting;
-                    gv.CellFormatting += GridCellFormatting;
                     foreach (DataGridViewColumn col in gv.Columns)
                     {
                         var h = col.HeaderText;
@@ -71,6 +137,20 @@ namespace XXT.UI
                     sw.ActiveText = Localization.T("开", "ON");
                     sw.InActiveText = Localization.T("关", "OFF");
                 }
+                var ucb = c as Sunny.UI.UIComboBox;
+                if (ucb != null)
+                {
+                    var sel = ucb.SelectedIndex;
+                    var changed = false;
+                    for (var i = 0; i < ucb.Items.Count; i++)
+                    {
+                        var s = ucb.Items[i] as string;
+                        if (s == null) continue;
+                        var ts = Localization.Tr(s);
+                        if (ts != s) { ucb.Items[i] = ts; changed = true; }
+                    }
+                    if (changed && sel >= 0) { try { ucb.SelectedIndex = sel; } catch { } }
+                }
                 var cb = c as ComboBox;
                 if (cb != null)
                 {
@@ -78,7 +158,7 @@ namespace XXT.UI
                     {
                         var s = cb.Items[i] as string;
                         if (s == null) continue;
-                        var ts = Localization.T(s);
+                        var ts = Localization.Tr(s);
                         if (ts != s) cb.Items[i] = ts;
                     }
                 }

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Sunny.UI;
 using XXT.Application;
@@ -164,8 +165,8 @@ namespace XXT.UI.Pages
                 foreach (var metric in _metrics)
                 {
                     if (y > h - 26) break;
-                    g.DrawString(metric.Name, nameFont, nameBrush, 14, y + 2);
-                    g.DrawString(metric.Display, valueFont, valueBrush, new RectangleF(14, y, w - 28, 20), right);
+                    g.DrawString(Localization.Tr(metric.Name), nameFont, nameBrush, 14, y + 2);
+                    g.DrawString(LocalizationUi.MetricDisplay(metric.Value, metric.Unit), valueFont, valueBrush, new RectangleF(14, y, w - 28, 20), right);
                     g.DrawLine(sep, 14, y + 25, w - 14, y + 25);
                     y += 31;
                 }
@@ -181,6 +182,8 @@ namespace XXT.UI.Pages
         private BindingList<DeviceRow> _rows;
         private long _selectedId;
         private bool _built;
+        private bool _reloadingDevices;
+        private bool _testingDevice;
 
         public DevicePage()
         {
@@ -202,9 +205,11 @@ namespace XXT.UI.Pages
             Ui.HookFitColumns(_grid);
             uIButton1.Click += delegate
             {
-                _services.Devices.Reload();
-                LoadData();
-                Ui.Info(this, "已重新加载全部设备驱动。");
+                ReloadDevicesInBackground(delegate
+                {
+                    LoadData();
+                    Ui.Info(this, "已重新加载全部设备驱动。");
+                });
             };
             uIButton2.Click += delegate { ToggleSelected(); };
             uIButton3.Click += delegate { TestSelected(); };
@@ -226,6 +231,14 @@ namespace XXT.UI.Pages
             if (_toolbar == null) return;
             int w = ClientSize.Width, h = ClientSize.Height;
             _toolbar.SetBounds(0, 0, w, 44);
+            // 工具栏按钮按文字宽度依次排布，英文模式不裁剪不遮挡
+            var bx = 0;
+            foreach (var btn in new Control[] { uIButton1, uIButton2, uIButton3, uIButton4, uIButton5, uIButton6, uIButton7 })
+            {
+                var bw = Math.Max(80, TextRenderer.MeasureText(btn.Text, btn.Font).Width + 22);
+                btn.SetBounds(bx, 2, bw, 36);
+                bx += bw + 10;
+            }
             int detailWidth = 330;
             var gridWidth = Math.Max(200, w - detailWidth - 14);
             _gridCard.SetBounds(0, 52, gridWidth, Math.Max(100, h - 52));
@@ -298,7 +311,7 @@ namespace XXT.UI.Pages
             if (device == null) return "—";
             var metrics = device.GetMetrics();
             if (metrics.Count == 0) return "—";
-            return string.Join(" · ", metrics.Take(3).Select(m => m.Name + " " + m.Display));
+            return string.Join(" · ", metrics.Take(3).Select(m => Localization.Tr(m.Name) + " " + LocalizationUi.MetricDisplay(m.Value, m.Unit)));
         }
 
         private IDevice FindDevice(long configId)
@@ -358,8 +371,39 @@ namespace XXT.UI.Pages
             if (config == null) return;
             config.Enabled = !config.Enabled;
             _services.Devices.SaveConfig(config);
-            _services.Devices.Reload();
-            LoadData();
+            ReloadDevicesInBackground(delegate { LoadData(); });
+        }
+
+        /// <summary>在后台线程重新加载/打开设备驱动（网络连接可能超时数秒），完成后回到界面线程刷新，避免界面卡死。</summary>
+        private void ReloadDevicesInBackground(Action after)
+        {
+            if (_reloadingDevices)
+            {
+                Ui.Info(this, "设备驱动正在重新加载，请稍候…");
+                return;
+            }
+            _reloadingDevices = true;
+            var form = FindForm();
+            try { if (form != null) form.Cursor = Cursors.WaitCursor; } catch { }
+            Task.Factory.StartNew(delegate
+            {
+                try { _services.Devices.Reload(); }
+                catch (Exception ex) { Logger.Warn("重新加载设备驱动异常: " + ex.Message); }
+            }).ContinueWith(delegate
+            {
+                try
+                {
+                    if (IsDisposed || !IsHandleCreated) return;
+                    BeginInvoke(new Action(delegate
+                    {
+                        _reloadingDevices = false;
+                        try { if (form != null && !form.IsDisposed) form.Cursor = Cursors.Default; } catch { }
+                        if (IsDisposed) return;
+                        if (after != null) after();
+                    }));
+                }
+                catch { }
+            });
         }
 
         private void AddDevice()
@@ -367,20 +411,25 @@ namespace XXT.UI.Pages
             using (var dlg = new DeviceEditDialog(null, _services.Devices.DriverTypes))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result == null) return;
+                var saved = dlg.Result;
                 try
                 {
-                    _services.Devices.SaveConfig(dlg.Result);
-                    _services.Devices.Reload();
-                    _selectedId = dlg.Result.Id;
-                    LoadData();
-                    RestoreSelection();
-                    Ui.Info(this, "设备「" + dlg.Result.Name + "」已保存并重新加载驱动（当前状态：" + ShortState(_services.DeviceManager.Get(dlg.Result.Id) == null ? DeviceState.Offline : _services.DeviceManager.Get(dlg.Result.Id).State) + "）。");
+                    _services.Devices.SaveConfig(saved);
                 }
                 catch (Exception ex)
                 {
                     Logger.Error("新增设备失败", ex);
                     Ui.Error(this, "保存设备配置失败：" + ex.Message);
+                    return;
                 }
+                _selectedId = saved.Id;
+                ReloadDevicesInBackground(delegate
+                {
+                    LoadData();
+                    RestoreSelection();
+                    var device = _services.DeviceManager.Get(saved.Id);
+                    Ui.Info(this, "设备「" + saved.Name + "」已保存并重新加载驱动（当前状态：" + ShortState(device == null ? DeviceState.Offline : device.State) + "）。");
+                });
             }
         }
 
@@ -397,20 +446,24 @@ namespace XXT.UI.Pages
             using (var dlg = new DeviceEditDialog(config, _services.Devices.DriverTypes))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result == null) return;
+                var saved = dlg.Result;
                 try
                 {
-                    _services.Devices.SaveConfig(dlg.Result);
-                    _services.Devices.Reload();
-                    _selectedId = dlg.Result.Id;
-                    LoadData();
-                    RestoreSelection();
-                    Ui.Info(this, "设备「" + dlg.Result.Name + "」配置已更新并重新加载驱动。");
+                    _services.Devices.SaveConfig(saved);
                 }
                 catch (Exception ex)
                 {
                     Logger.Error("编辑设备失败", ex);
                     Ui.Error(this, "保存设备配置失败：" + ex.Message);
+                    return;
                 }
+                _selectedId = saved.Id;
+                ReloadDevicesInBackground(delegate
+                {
+                    LoadData();
+                    RestoreSelection();
+                    Ui.Info(this, "设备「" + saved.Name + "」配置已更新并重新加载驱动。");
+                });
             }
         }
 
@@ -426,15 +479,15 @@ namespace XXT.UI.Pages
             try
             {
                 _services.Devices.DeleteConfig(row.Id);
-                _services.Devices.Reload();
-                _selectedId = 0;
-                LoadData();
             }
             catch (Exception ex)
             {
                 Logger.Error("删除设备失败", ex);
                 Ui.Error(this, "删除设备失败：" + ex.Message);
+                return;
             }
+            _selectedId = 0;
+            ReloadDevicesInBackground(delegate { LoadData(); });
         }
 
         private void TestSelected()
@@ -451,11 +504,40 @@ namespace XXT.UI.Pages
                 Ui.Error(this, "设备驱动尚未加载。");
                 return;
             }
-            device.Open();
-            var metrics = device.GetMetrics();
-            var detail = metrics.Count == 0 ? "无指标返回" : string.Join("，", metrics.Select(m => m.Name + " " + m.Display));
-            Ui.Info(this, "设备「" + device.Name + "」当前状态：" + DisplayNames.Of(device.State) + "\n" + detail);
-            LoadData();
+            if (_testingDevice) return;
+            _testingDevice = true;
+            var form = FindForm();
+            try { if (form != null) form.Cursor = Cursors.WaitCursor; } catch { }
+            Task.Factory.StartNew(delegate
+            {
+                string detail;
+                string stateText;
+                try
+                {
+                    device.Open();
+                    var metrics = device.GetMetrics();
+                    detail = metrics.Count == 0 ? Localization.T("无指标返回", "No metrics returned") : string.Join(Localization.IsEnglish ? ", " : "，", metrics.Select(m => Localization.Tr(m.Name) + " " + LocalizationUi.MetricDisplay(m.Value, m.Unit)));
+                    stateText = DisplayNames.Of(device.State);
+                }
+                catch (Exception ex)
+                {
+                    detail = Localization.Tr(ex.Message);
+                    stateText = DisplayNames.Of(DeviceState.Fault);
+                }
+                try
+                {
+                    if (IsDisposed || !IsHandleCreated) return;
+                    BeginInvoke(new Action(delegate
+                    {
+                        _testingDevice = false;
+                        try { if (form != null && !form.IsDisposed) form.Cursor = Cursors.Default; } catch { }
+                        if (IsDisposed) return;
+                        Ui.Info(this, "设备「" + device.Name + "」当前状态：" + stateText + "\n" + detail);
+                        LoadData();
+                    }));
+                }
+                catch { }
+            });
         }
 
         protected override void Dispose(bool disposing)

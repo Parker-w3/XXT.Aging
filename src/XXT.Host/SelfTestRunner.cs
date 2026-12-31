@@ -451,6 +451,36 @@ namespace XXT.Host
                 && !string.IsNullOrEmpty(tsRecord.CsvPath) && File.Exists(tsRecord.CsvPath),
                 tsFinal == null ? "无快照" : "步骤设定=" + tsStepTarget + "℃，最高=" + (tsRecord == null ? 0 : tsRecord.MaxTemp).ToString("0.0") + "℃，状态=" + tsFinal.StateText + "，原因=" + tsFinal.FailReason);
 
+            // 工艺上限按配方最高设定温度（而非当前步骤设定温度）：60℃ → 40℃ 步骤切换后不因温差误判超温/故障
+            for (var i = 0; i < services.Engine.ChannelCount; i++) { try { services.Engine.ResetChannel(i); } catch { } }
+            var overallRecipe = new Recipe
+            {
+                Name = "自检-整体工艺上限", Model = "SELFTEST", TargetTemp = 40, Tolerance = 3, TotalMinutes = 10, Enabled = true,
+                Steps = new List<RecipeStep>
+                {
+                    new RecipeStep { Seq = 1, Name = "高温段", DurationSeconds = 120, SetTemperature = 60, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true },
+                    new RecipeStep { Seq = 2, Name = "降温段", DurationSeconds = 120, SetTemperature = 40, SetVoltage = 13.5, SetCurrent = 2.0, LoadOn = true }
+                }
+            };
+            var overallId = services.Recipes.Save(overallRecipe, "admin", out err);
+            var overallStarted = services.Engine.StartChannel(0, "OVERALL0001", overallId, "admin");
+            var overallDetail = overallStarted ? services.Engine.GetChannelDetail(0) : null;
+            ChannelSnapshot overallFinal = null;
+            for (var i = 0; i < 40; i++)
+            {
+                services.Engine.TickOnce();
+                overallFinal = services.Engine.CurrentSnapshot().Channels.FirstOrDefault(ch => ch.Index == 0);
+                if (overallFinal != null && (overallFinal.State == ChannelState.Pass || overallFinal.State == ChannelState.Fail || overallFinal.State == ChannelState.Fault)) break;
+            }
+            var overallRecord = services.Reports.Query(DateTime.Today, DateTime.Today, "OVERALL0001", null).FirstOrDefault();
+            Check("工艺上限按配方最高设定温度计算：高→低步骤切换不误判超温",
+                overallStarted && overallDetail != null
+                && Math.Abs(overallDetail.UpperLimit - 63.0) < 0.01 && Math.Abs(overallDetail.HardLimit - 68.0) < 0.01
+                && overallFinal != null && overallFinal.State == ChannelState.Pass
+                && overallRecord != null && overallRecord.Result == TestResult.Pass,
+                overallFinal == null ? "无快照" : "工艺上限=" + (overallDetail == null ? 0 : overallDetail.UpperLimit) + "℃，硬限=" + (overallDetail == null ? 0 : overallDetail.HardLimit)
+                + "℃，状态=" + overallFinal.StateText + "，原因=" + overallFinal.FailReason);
+
             // 手动上传 MES：已完成通道重新上传并记录结果
             string mesManualMsg;
             var mesManualOk = services.Engine.ManualMesUpload(3, "admin", out mesManualMsg);
@@ -923,6 +953,7 @@ namespace XXT.Host
             var detailOk = started && detail != null && detail.Channel != null && detail.Channel.Sn == "SCAN0001"
                            && detail.Channel.State == ChannelState.Running && detail.Points.Count >= 4
                            && detail.Steps.Count == 2 && detail.HardLimit > detail.UpperLimit
+                           && Math.Abs(detail.UpperLimit - 60.0) < 0.01 && Math.Abs(detail.HardLimit - 65.0) < 0.01
                            && detail.PositionCode == "A-02" && detail.StartTime.HasValue;
             Check("产品详情数据：基本数据+温度曲线+工艺步骤", detailOk,
                 detail == null ? "无详情" : "SN=" + detail.Channel.Sn + "，采样=" + detail.Points.Count + "，步骤=" + detail.Steps.Count + "，上限=" + detail.UpperLimit + "，硬限=" + detail.HardLimit);
@@ -1062,7 +1093,7 @@ namespace XXT.Host
                 Localization.Tr("最近扫码：\n17:35:35  上料成功 → 库位 B 第 2 行第 1 列（B3）"),
                 Localization.Tr("确认启动库位 A 的老化测试？\n\n待启动通道：2 个\n使用配方：R\n\n启动后通道将上电并按配方开始计时，温度/电压/电流越限或通讯失败将判为不良。"),
                 Localization.Tr("[MES][自动校验] CheckPreviousProcess SN -> 成功：前工序通过"),
-                Localization.Tr("设备「温箱1」已保存并重新加载驱动（当前状态：待机）。")
+                Localization.Tr("设备「Chamber1」已保存并重新加载驱动（当前状态：待机）。")
             };
             var enOk = enSamples[0] == "User Login";
             foreach (var sample in enSamples)

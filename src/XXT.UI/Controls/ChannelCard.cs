@@ -379,7 +379,7 @@ namespace XXT.UI
             {
                 using (var f = Theme.Font(size))
                 {
-                    if (g.MeasureString(d.RecipeName, f).Width <= rect.Width) break;
+                    if (g.MeasureString(d.RecipeName ?? string.Empty, f).Width <= rect.Width) break;
                 }
                 size -= 0.5f;
             }
@@ -387,7 +387,7 @@ namespace XXT.UI
             using (var brush = new SolidBrush(Color.FromArgb(78, 92, 106)))
             using (var trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             {
-                g.DrawString(d.RecipeName, font, brush, rect, trim);
+                g.DrawString(d.RecipeName ?? string.Empty, font, brush, rect, trim);
             }
         }
 

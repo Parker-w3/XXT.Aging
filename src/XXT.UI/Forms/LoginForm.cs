@@ -16,6 +16,8 @@ namespace XXT.UI.Forms
         public LoginForm()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             WireEvents();
             ApplyLanguage();
         }

@@ -8,6 +8,7 @@ namespace XXT.UI.Forms
     partial class MainForm
     {
         private Panel _titleBar;
+        private System.Windows.Forms.PictureBox _picIcon;
         private UILabel _lblBrand;
         private UILabel _lblStation;
         private StatusChip _chipStatus;
@@ -35,6 +36,7 @@ namespace XXT.UI.Forms
         {
             this.SuspendLayout();
             this._titleBar = new Panel();
+            this._picIcon = new System.Windows.Forms.PictureBox();
             this._lblBrand = new UILabel();
             this._lblStation = new UILabel();
             this._chipStatus = new StatusChip();
@@ -65,6 +67,12 @@ namespace XXT.UI.Forms
             this.BackColor = System.Drawing.Color.FromArgb(228, 232, 236);
             this.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this.KeyPreview = true;
+            this._picIcon.Name = "_picIcon";
+            this._picIcon.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
+            this._picIcon.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+            this._picIcon.Location = new System.Drawing.Point(9, 7);
+            this._picIcon.Size = new System.Drawing.Size(20, 20);
+            this._picIcon.TabStop = false;
             this._titleBar.Name = "_titleBar";
             this._titleBar.Font = new System.Drawing.Font("Microsoft YaHei UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(1)));
             this._titleBar.BackColor = System.Drawing.Color.FromArgb(43, 52, 59);
@@ -200,6 +208,7 @@ namespace XXT.UI.Forms
             this._pageHost.Size = new System.Drawing.Size(1440, 828);
             this._pageHost.Padding = new System.Windows.Forms.Padding(12, 10, 12, 12);
             this.Controls.Add(this._titleBar);
+            this._titleBar.Controls.Add(this._picIcon);
             this._titleBar.Controls.Add(this._lblBrand);
             this._titleBar.Controls.Add(this._lblStation);
             this._titleBar.Controls.Add(this._chipStatus);

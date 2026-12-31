@@ -101,8 +101,9 @@ namespace XXT.Application
         public double AvgTemp { get; set; }
         public double Tolerance { get; set; }
         /// <summary>工艺允许上限 = 设定温度 + 允许偏差。</summary>
+        /// <summary>工艺上限 = 配方所有步骤最高设定温度 + 允许偏差。</summary>
         public double UpperLimit { get; set; }
-        /// <summary>硬超温保护上限 = 设定温度 + 允许偏差 + 5℃。</summary>
+        /// <summary>硬超温保护上限 = 配方所有步骤最高设定温度 + 允许偏差 + 5℃。</summary>
         public double HardLimit { get; set; }
         public int SampleCount { get; set; }
         public DateTime? StartTime { get; set; }

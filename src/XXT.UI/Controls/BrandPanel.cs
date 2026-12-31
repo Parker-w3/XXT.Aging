@@ -35,21 +35,32 @@ namespace XXT.UI
                 g.FillRectangle(accent, 0, 0, w, 3);
             }
 
-            // 品牌标识
+            // 品牌标识：优先显示应用图标（ITC.ico），无图标资源时退回占位字母
             var logo = new Rectangle(38, 48, 42, 42);
-            using (var fill = new SolidBrush(Theme.Primary))
+            var appLogo = Ui.AppLogo;
+            if (appLogo != null)
             {
-                g.FillRectangle(fill, logo);
+                var oldMode = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(appLogo, logo);
+                g.InterpolationMode = oldMode;
             }
-            using (var frame = new Pen(Color.FromArgb(120, 170, 200), 1f))
+            else
             {
-                g.DrawRectangle(frame, logo.X + 4, logo.Y + 4, logo.Width - 8, logo.Height - 8);
-            }
-            using (var font = Theme.Mono(17f, FontStyle.Bold))
-            using (var brush = new SolidBrush(Color.White))
-            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            {
-                g.DrawString("X", font, brush, logo, sf);
+                using (var fill = new SolidBrush(Theme.Primary))
+                {
+                    g.FillRectangle(fill, logo);
+                }
+                using (var frame = new Pen(Color.FromArgb(120, 170, 200), 1f))
+                {
+                    g.DrawRectangle(frame, logo.X + 4, logo.Y + 4, logo.Width - 8, logo.Height - 8);
+                }
+                using (var font = Theme.Mono(17f, FontStyle.Bold))
+                using (var brush = new SolidBrush(Color.White))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString("X", font, brush, logo, sf);
+                }
             }
             using (var font = Theme.Mono(10.5f, FontStyle.Bold))
             using (var brush = new SolidBrush(Theme.ChromeText))

@@ -31,6 +31,8 @@ namespace XXT.UI.Dialogs
         public CanActionsDialog()
         {
             InitializeComponent();
+            Ui.ApplyIcon(this);
+            Ui.ApplyLogo(_picIcon);
             LocalizationUi.Apply(this);
             WireEvents();
         }
@@ -44,6 +46,20 @@ namespace XXT.UI.Dialogs
             }
             LoadRows(json);
             _grid.DataSource = _rows;
+            if (Localization.IsEnglish)
+            {
+                // 英文列头较长：按内容重新分配列宽，避免截断与横向滚动
+                colSeq.Width = 44;
+                colName.Width = 112;
+                colTiming.Width = 126;
+                colFrameId.Width = 82;
+                colDataHex.Width = 90;
+                colExpect.Width = 118;
+                colTimeout.Width = 98;
+                colMarkLit.Width = 70;
+                colFailOnTimeout.Width = 116;
+                colRemark.Width = 94;
+            }
         }
 
         public string ResultJson { get; private set; }
@@ -59,8 +75,8 @@ namespace XXT.UI.Dialogs
                 _rows.Add(new CanActionRow
                 {
                     Seq = _rows.Count + 1,
-                    Name = "指令 " + (_rows.Count + 1),
-                    TimingText = "进入步骤时",
+                    Name = Localization.T("指令 ", "Action ") + (_rows.Count + 1),
+                    TimingText = Localization.T("进入步骤时", "On Step Enter"),
                     FrameId = "0x101",
                     DataHex = string.Empty,
                     ExpectRxId = string.Empty,
@@ -127,7 +143,7 @@ namespace XXT.UI.Dialogs
                     {
                         Seq = seq,
                         Name = a.Name ?? string.Empty,
-                        TimingText = ToChineseTiming(a.Timing),
+                        TimingText = Localization.IsEnglish ? Localization.Tr(ToChineseTiming(a.Timing)) : ToChineseTiming(a.Timing),
                         FrameId = a.FrameId ?? string.Empty,
                         DataHex = a.DataHex ?? string.Empty,
                         ExpectRxId = a.ExpectRxId ?? string.Empty,
@@ -156,7 +172,7 @@ namespace XXT.UI.Dialogs
                 list.Add(new RecipeCanAction
                 {
                     Seq = seq,
-                    Name = string.IsNullOrWhiteSpace(row.Name) ? "指令 " + seq : row.Name.Trim(),
+                    Name = string.IsNullOrWhiteSpace(row.Name) ? Localization.T("指令 ", "Action ") + seq : row.Name.Trim(),
                     StepSeq = 0,
                     Timing = timing,
                     FrameId = (row.FrameId ?? string.Empty).Trim(),
